@@ -1,8 +1,6 @@
-"""Coin68(베트남) 법률/정책 섹션 수집기.
+"""Coin68 법률/정책 섹션. 베트남 정책은 사실상 여기뿐
 
-RSS 가 없어서 __NEXT_DATA__(Next.js 서버 데이터)에서 글 목록 추출.
-HTML 파싱보다 덜 깨짐.
-베트남 정책 뉴스는 한국/영어권 매체가 거의 안 다뤄서 사실상 유일한 소스.
+RSS 없음. __NEXT_DATA__ 에서 뽑음 (HTML 파싱보다 덜 깨짐)
 """
 import json
 import re
@@ -18,7 +16,6 @@ _NEXT = re.compile(r'<script id="__NEXT_DATA__"[^>]*>(.*?)</script>', re.S)
 
 
 def _walk(obj):
-    """중첩 구조에서 글 형태 dict 찾기."""
     if isinstance(obj, dict):
         if isinstance(obj.get("title"), str) and obj.get("slug"):
             yield obj
@@ -73,7 +70,6 @@ async def fetch(client: httpx.AsyncClient, limit: int = 15) -> list[NewsItem]:
                 title=post["title"],
                 url=f"https://coin68.com/{slug}/",
                 body=(post.get("description") or post.get("excerpt") or "")[:2000],
-                # 베트남어 기사. 분류/요약 시 베트남 정책 쪽으로 보라는 힌트
                 region_hint="베트남",
                 published_at=_epoch(post),
             )

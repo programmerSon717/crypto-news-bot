@@ -1,9 +1,6 @@
-"""블록미디어 특정 날짜 기사 수집(백필 전용).
+"""블록미디어 날짜별 수집 (백필용). RSS 는 10건뿐이라 사이트맵에서 뽑음
 
-RSS 는 최신 10건만 줘서 하루치가 안 나옴. robots.txt 에 공개된 사이트맵(sitemap_index.xml)에서
-해당 날짜 URL 뽑고 기사 페이지에서 제목/설명 읽음.
-
-NOTE: post-sitemap.xml(번호 없음)은 2018년치. 번호 클수록 최신이라 번호 없는 건 0으로 두고 정렬.
+post-sitemap.xml(번호 없음)은 2018년치라 0 으로 정렬
 """
 import asyncio
 import calendar
@@ -44,7 +41,6 @@ async def _article(client: httpx.AsyncClient, url: str, epoch: float) -> NewsIte
         html = r.text
         tm = _TITLE_RE.search(html)
         title = tm.group(1).strip() if tm else ""
-        # WordPress 제목은 보통 "제목 - 블록미디어" 형태
         title = re.sub(r"\s*[-|]\s*블록미디어\s*$", "", title)
         if not title:
             return None
@@ -52,7 +48,7 @@ async def _article(client: httpx.AsyncClient, url: str, epoch: float) -> NewsIte
         body = dm.group(1).strip() if dm else ""
         return NewsItem(
             source="블록미디어",
-            unique_id=url,          # RSS 와 같은 키(URL), 중복 발행 방지
+            unique_id=url,          # RSS 랑 키 맞춤. 바꾸면 중복 발행
             title=title,
             url=url,
             body=body[:2000],
@@ -65,7 +61,7 @@ async def _article(client: httpx.AsyncClient, url: str, epoch: float) -> NewsIte
 
 
 async def fetch_date(client: httpx.AsyncClient, date_str: str) -> list[NewsItem]:
-    """date_str: 'YYYY-MM-DD' (사이트맵 lastmod 기준)."""
+    # date_str: YYYY-MM-DD, lastmod 기준
     try:
         sitemaps = await _newest_sitemaps(client)
     except Exception as e:
@@ -92,5 +88,5 @@ async def fetch_date(client: httpx.AsyncClient, date_str: str) -> list[NewsItem]
         it = await _article(client, url, epoch)
         if it:
             items.append(it)
-        await asyncio.sleep(1)  # 서버 부하 방지
+        await asyncio.sleep(1)
     return items

@@ -1,4 +1,4 @@
-"""Upbit 공지사항 수집. 웹 프론트가 쓰는 공개 API 사용."""
+"""Upbit 공지. 웹 프론트용 API"""
 import httpx
 
 from models import NewsItem

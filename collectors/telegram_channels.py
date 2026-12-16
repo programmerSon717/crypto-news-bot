@@ -1,10 +1,7 @@
-"""다른 텔레그램 채널을 소스로 수집(Telethon).
+"""외부 텔레그램 채널 수집 (Telethon, 개인 계정)
 
-봇 API 로는 남의 채널을 못 읽어서 개인 계정(User API) 사용.
-my.telegram.org 에서 API_ID / API_HASH 발급 후 최초 1회 로그인(전화번호+코드) 필요.
-세션은 tg_session.session 에 저장돼서 이후 자동 로그인.
-
-NOTE: 개인 계정 자동화는 과하게 쓰면 텔레그램 정책상 제한될 수 있음. 읽기 전용 + 저빈도로만 사용.
+봇 API 로는 남의 채널 못 읽음. 로그인은 tg_login.py 로 1회
+개인 계정 자동화라 읽기 전용, 저빈도로만. 과하면 계정 제한 걸림
 """
 import os
 
@@ -14,12 +11,7 @@ _client = None
 
 
 async def _get_client():
-    """로그인된 Telethon 클라이언트 반환. 설정/세션 없으면 None.
-
-    NOTE: start() 는 미인증이면 stdin 으로 전화번호 물어보면서 무한 대기함.
-    백그라운드/CI 에선 그대로 멈추니까 connect() 후 인증 여부만 보고 미인증이면 스킵.
-    (로그인은 tg_login.py 로 직접 1회)
-    """
+    # start() 쓰지 말 것. 미인증이면 stdin 대기로 CI 멈춤
     global _client
     from config import settings
 
@@ -42,15 +34,10 @@ async def _get_client():
 
 
 async def _to_item(client, entity, ch, msg, with_image: bool) -> NewsItem | None:
-    """텔레그램 메시지 1건을 NewsItem 으로 변환. 대상 아니면 None.
-
-    대부분 트위터 캡처 + 한 줄 코멘트라 본문이 이미지 안에 있음.
-    사진 있는 글은 캡션 짧아도 살리고 이미지 같이 보냄.
-    """
+    # 대부분 트위터 캡처라 본문이 이미지 안에 있음. 사진 있으면 캡션 짧아도 살림
     text = (msg.message or "").strip()
     has_photo = msg.photo is not None
 
-    # 사진 없고 캡션도 짧으면 스킵 (이모지, 인사 등)
     if not has_photo and len(text) < 40:
         return None
 
@@ -106,10 +93,7 @@ async def fetch(limit_per_channel: int = 10, with_image: bool = True) -> list[Ne
 
 
 async def fetch_since(since_epoch: float, with_image: bool = True) -> list[NewsItem]:
-    """지정 시각 이후 글 전부 수집 (백필용).
-
-    iter_messages 는 최신순이라 since 이전 글 나오면 중단.
-    """
+    """백필용"""
     from config import settings
 
     channels = settings.tg_source_channels

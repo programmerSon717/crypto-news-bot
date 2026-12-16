@@ -1,9 +1,6 @@
-"""빗썸 공지 수집. 공개 API 사용.
+"""빗썸 공지. 업비트가 클라우드 IP 403 이라 대체용 (2026-08-29)
 
-업비트 공지가 클라우드(데이터센터 IP)에서 403 으로 막혀서 국내 거래소 소식 대체용으로 추가.
-(2026-08-29 확인. 빗썸도 막힐 수 있어서 실패 시 스킵)
-
-categories(거래유의, 거래지원종료, 마켓추가 등)를 제목에 붙여서 모델 분류를 도움.
+categories 를 제목에 붙임. 모델 분류용
 """
 import datetime
 
@@ -23,7 +20,7 @@ UA = {
 
 
 def _epoch(raw: str) -> float | None:
-    """'2026-08-28 16:30:00' 형식. 타임존 표기 없지만 KST."""
+    # tz 표기 없지만 KST
     try:
         return (datetime.datetime.strptime(raw, "%Y-%m-%d %H:%M:%S")
                 .replace(tzinfo=KST).timestamp())

@@ -1,9 +1,6 @@
-"""그룹에 카테고리 탭(토픽)을 1회 생성한다.
+"""그룹에 카테고리 탭(토픽) 생성. 1회용
 
-사전 조건:
-  1) 대상이 '주제(Topics)'가 켜진 그룹일 것 (채널은 불가)
-  2) 봇이 관리자이고 '주제 관리(Manage Topics)' 권한을 가질 것
-  3) .env 의 TELEGRAM_CHANNEL_ID 가 그 그룹을 가리킬 것
+Topics 켜진 슈퍼그룹 + 봇 Manage Topics 권한 필요. 채널은 안 됨
 
     python setup_topics.py
 """

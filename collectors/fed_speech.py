@@ -1,10 +1,7 @@
-"""연준 의장/이사 연설 수집. RSS 로 찾고 연설문 본문까지 가져옴.
+"""연준 연설. speeches.xml + 본문 페이지
 
-NOTE: 기존 press_all.xml 엔 연설이 없음. 그래서 2026-08-28 워시 의장 잭슨홀 연설 원문이
-봇에 안 들어왔고 "연설 시작" 속보만 나갔음. 연설 전용 피드는 speeches.xml.
-
-RSS description 은 176자(장소 안내)뿐이라 그걸로 요약하면 내용이 없고 모델이 지어낼 수 있음.
-연설은 한 달에 몇 건 수준이라 페이지 직접 받아도 부담 없음.
+press_all.xml 엔 연설 없음 (2026-08-28 잭슨홀 누락)
+RSS description 은 176자뿐이라 본문 안 받으면 모델이 지어냄
 """
 import asyncio
 import calendar
@@ -24,16 +21,13 @@ UA = {
                    "Chrome/128.0 Safari/537.36"),
 }
 
-# 정부 사이트 공통 문구 (본문에 섞이면 요약 꼬임)
+# .gov 공통 문구. 섞이면 요약 꼬임
 _BOILER = re.compile(
     r"\.gov (website|websites)|padlock|Federal Reserve, the central bank|"
     r"Back to Top|Last Update|Constitution Avenue")
 
-# 모델에 넘길 본문 상한
-# NOTE: 6000 으로 했더니 앞부분(인사, AI 얘기)만 들어가고 물가/금리 판단 부분이 잘림.
-#   연준 연설은 뒤쪽에 핵심이 있음. 하루 몇 건 안 돼서 넉넉하게.
+# 6000자로 자르면 결론부 잘림 (2026-08 잭슨홀). 줄이지 말 것
 BODY_LIMIT = 18000
-# 본문 수집 대상 연설 최대 경과 시간(h)
 MAX_AGE_H = 24
 
 
@@ -65,7 +59,6 @@ async def fetch(client: httpx.AsyncClient) -> list[NewsItem]:
         ts = None
         if getattr(e, "published_parsed", None):
             ts = calendar.timegm(e.published_parsed)
-        # 최근 연설만
         if ts and (now - ts) > MAX_AGE_H * 3600:
             continue
         title = getattr(e, "title", "")

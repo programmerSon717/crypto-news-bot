@@ -1,8 +1,6 @@
-"""Binance 공지사항 수집.
+"""Binance 공지. 웹 프론트 CMS API (비공식, 403/CAPTCHA 나면 스킵)
 
-비공식 엔드포인트. 웹 프론트가 쓰는 CMS API 를 그대로 사용.
-차단(403/CAPTCHA) 가능성 있어서 User-Agent 지정, 실패 시 스킵.
-catalogId 참고: 48=신규상장, 49=최신공지, 161=상장폐지 등.
+catalogId: 48 신규상장, 49 최신공지, 161 상장폐지
 """
 import httpx
 
@@ -10,7 +8,7 @@ from models import NewsItem
 
 API = "https://www.binance.com/bapi/apex/v1/public/apex/cms/article/list/query"
 HEADERS = {"User-Agent": "Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36"}
-CATALOGS = [48, 49]  # 신규 상장 + 일반 공지
+CATALOGS = [48, 49]
 
 
 async def fetch(client: httpx.AsyncClient) -> list[NewsItem]:

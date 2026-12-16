@@ -1,6 +1,6 @@
-"""1회성 테스트 발행. 국내(블록미디어), 해외(CoinDesk) 각 1건 요약 후 발행.
+"""테스트 발행. 블록미디어, CoinDesk 1건씩
 
-seen DB 에도 기록해서 상시 실행 때 중복 발행 안 되게 함.
+seen 에도 기록함. 안 하면 상시 실행 때 중복 발행
 """
 import asyncio
 import httpx

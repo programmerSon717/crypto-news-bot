@@ -1,7 +1,4 @@
-"""Telethon 최초 로그인 (1회만 실행).
-
-전화번호, 텔레그램 앱 인증코드 입력 후 tg_session.session 생성.
-이후엔 세션 파일로 자동 로그인되므로 재실행 불필요.
+"""Telethon 최초 로그인. tg_session.session 생기면 끝, 재실행 불필요
 
     python tg_login.py
 """
@@ -18,12 +15,12 @@ async def main():
         return
 
     client = TelegramClient("tg_session", int(settings.tg_api_id), settings.tg_api_hash)
-    await client.start()  # 전화번호/코드 입력 프롬프트
+    await client.start()  # 여기서 전화번호/코드 입력
 
     me = await client.get_me()
     print(f"\n[로그인 성공] {me.first_name} (@{me.username or me.id})")
 
-    # 설정된 소스 채널을 실제로 읽을 수 있는지 확인
+    # 소스 채널 읽기 되는지 확인
     for ch in settings.tg_source_channels:
         try:
             entity = await client.get_entity(ch)
