@@ -1,15 +1,14 @@
-"""Trading Economics 경제 캘린더 — 발표된 지표의 실제/예상/이전 값을 그대로 가져온다.
+"""Trading Economics 경제 캘린더. 발표된 지표의 실제/예상/이전 값 수집.
 
-뉴스 기사는 발표 뒤 몇 분~수십 분 늦게 나온다. 캘린더는 발표 즉시 값이 채워지므로
-**숫자를 가장 빨리 전할 수 있는 경로**다. 기사 요약(스트림 API 경로)과는 성격이 다르다.
+기사는 발표 후 몇 분~수십 분 늦음. 캘린더는 발표 즉시 값이 채워져서 수치 전달이 제일 빠름.
+기사 요약(스트림 API 경로)과는 별개.
 
-시간대: 캘린더 시각은 **UTC** 다. 실증 — 캐나다 GDP 가 캘린더에 12:30 PM,
-스트림 API 에는 12:38 UTC 로 찍혔고 실제 발표 시각(08:30 ET = 12:30 UTC)과 맞는다.
-**이 전제가 틀리면 '방금 발표된 것' 판정이 통째로 어긋난다.**
+NOTE: 캘린더 시각은 UTC. 캐나다 GDP 가 캘린더 12:30 PM, 스트림 API 12:38 UTC 로 찍혔고
+  실제 발표(08:30 ET = 12:30 UTC)와 일치. 이게 틀리면 방금 발표 판정이 전부 어긋남.
 
-HTML 주의: 국가 칸에 표가 중첩돼 있어 평범한 <tr>...</tr> 매칭은 첫 </tr> 에서 끊긴다.
-그래서 data-id 위치로 블록을 자르고, 중첩 <table> 을 지운 뒤 셀을 읽는다.
-컬럼 순서는 [시각, (국가), 지표명, 실제, 이전, 예측치, 예상] 이다.
+NOTE: 국가 칸에 표가 중첩돼서 단순 <tr>...</tr> 매칭은 첫 </tr> 에서 끊김.
+  data-id 위치로 블록 자르고 중첩 <table> 지운 뒤 셀 읽음.
+  컬럼 순서: [시각, (국가), 지표명, 실제, 이전, 예측치, 예상]
 """
 import datetime
 import html
@@ -28,16 +27,15 @@ UA = {
                    "Chrome/128.0 Safari/537.36"),
 }
 
-# 사용자가 지정한 지표만. 캘린더 전체는 하루 74건이라 그대로 받으면 탭이 도배된다.
+# 사용자 지정 지표만 (전체는 하루 74건이라 탭 도배됨)
 WANTED = re.compile(
     r"소비자물가|CPI|인플레이션|PCE|생산자물가|PPI|비농업|실업률|고용|"
     r"구매관리자|PMI|ISM|GDP|성장률|국내총생산|금리|FOMC", re.I)
 
-# 중요도(calendar-date-N, 1~3). 2 이상이면 평일 약 10건. 1까지 받으면 30건 넘는다.
+# 중요도(calendar-date-N, 1~3). 2 이상이면 평일 약 10건, 1까지면 30건 넘음
 MIN_IMPORTANCE = int(os.getenv("TE_CAL_MIN_IMPORTANCE", "2"))
 
-# 발표 직후만 잡는다. 이 창을 넘긴 과거 이벤트는 아예 보지 않는다 —
-# 사용자 지시: 지난 발표를 뒤늦게 긁어오지 말 것.
+# 발표 직후만 수집. 창 지난 이벤트는 무시 (사용자 요청: 지난 발표 뒤늦게 올리지 말 것)
 FRESH_MIN = int(os.getenv("TE_CAL_FRESH_MIN", "45"))
 
 _US = ("US",)
@@ -50,7 +48,7 @@ def _cells(block: str) -> list[str]:
 
 
 def _dt(date_str: str, time_str: str) -> datetime.datetime | None:
-    """'2026-08-28' + '12:30 PM' → UTC datetime. 시각이 없으면(종일 이벤트) None."""
+    """'2026-08-28' + '12:30 PM' 을 UTC datetime 으로. 시각 없으면(종일 이벤트) None."""
     if not date_str or not time_str:
         return None
     try:
@@ -65,7 +63,7 @@ def _dt(date_str: str, time_str: str) -> datetime.datetime | None:
 
 
 def _num(v: str) -> str:
-    """'12.6% ®' 처럼 붙는 개정 표시(®)를 떼어낸다."""
+    """'12.6% ®' 같은 개정 표시(®) 제거."""
     return re.sub(r"\s*®\s*", "", v or "").strip()
 
 
@@ -101,7 +99,7 @@ def parse(page: str) -> list[dict]:
 
 
 async def fetch(client: httpx.AsyncClient) -> list[NewsItem]:
-    """방금 값이 채워진 지표만 NewsItem 으로. 예정·과거 이벤트는 내보내지 않는다."""
+    """방금 값이 채워진 지표만 NewsItem 으로 반환. 예정/과거 이벤트 제외."""
     try:
         r = await client.get(URL, headers=UA, timeout=25, follow_redirects=True)
         r.raise_for_status()
@@ -116,13 +114,13 @@ async def fetch(client: httpx.AsyncClient) -> list[NewsItem]:
         if row["importance"] < MIN_IMPORTANCE or not WANTED.search(row["event"]):
             continue
         if not row["actual"] or row["actual"] == "-":
-            continue          # 아직 발표 전이거나 숫자가 없는 이벤트(연설 등)
+            continue          # 발표 전이거나 수치 없는 이벤트(연설 등)
         when = row["when"]
         if when is None:
             continue
         age_min = (now - when).total_seconds() / 60
         if not (-5 <= age_min <= FRESH_MIN):
-            continue          # 방금 발표된 것만. 과거는 뒤늦게 긁어오지 않는다
+            continue          # 방금 발표된 것만
         ready += 1
         head = f"[{row['iso']}] {row['event']} — 실제 {row['actual']}"
         detail = [f"지표: {row['event']}", f"국가: {row['iso']}",

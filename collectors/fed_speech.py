@@ -1,12 +1,10 @@
-"""연준 의장·이사 연설 — RSS 로 잡고 **연설문 본문까지 가져온다**.
+"""연준 의장/이사 연설 수집. RSS 로 찾고 연설문 본문까지 가져옴.
 
-왜 따로 만들었나: 기존에 쓰던 `press_all.xml` 에는 **연설이 들어가지 않는다.**
-그래서 2026-08-28 워시 의장 잭슨홀 연설 원문이 봇에 도달한 적이 없고, 채널에는
-"연설 시작"류 속보만 나갔다. 연설 전용 피드는 `speeches.xml` 이다.
+NOTE: 기존 press_all.xml 엔 연설이 없음. 그래서 2026-08-28 워시 의장 잭슨홀 연설 원문이
+봇에 안 들어왔고 "연설 시작" 속보만 나갔음. 연설 전용 피드는 speeches.xml.
 
-본문을 따로 받는 이유: RSS 의 description 이 176자(장소 안내)뿐이라 그것만으로
-요약하면 알맹이가 없고 모델이 지어낼 여지가 생긴다. 연설은 한 달에 몇 건뿐이라
-페이지를 직접 받아도 부담이 없다.
+RSS description 은 176자(장소 안내)뿐이라 그걸로 요약하면 내용이 없고 모델이 지어낼 수 있음.
+연설은 한 달에 몇 건 수준이라 페이지 직접 받아도 부담 없음.
 """
 import asyncio
 import calendar
@@ -26,17 +24,16 @@ UA = {
                    "Chrome/128.0 Safari/537.36"),
 }
 
-# 정부 사이트 공통 안내문. 본문에 섞이면 요약이 엉뚱해진다.
+# 정부 사이트 공통 문구 (본문에 섞이면 요약 꼬임)
 _BOILER = re.compile(
     r"\.gov (website|websites)|padlock|Federal Reserve, the central bank|"
     r"Back to Top|Last Update|Constitution Avenue")
 
-# 모델에 넘길 본문 상한.
-# 6000 으로 잘랐더니 연설 앞부분(인사·AI 얘기)만 들어가고 **시장이 보는 부분
-# (물가·금리 판단)이 통째로 잘렸다.** 연준 연설은 뒤로 갈수록 핵심이 나온다.
-# 하루 몇 건 안 되므로 넉넉히 준다.
+# 모델에 넘길 본문 상한
+# NOTE: 6000 으로 했더니 앞부분(인사, AI 얘기)만 들어가고 물가/금리 판단 부분이 잘림.
+#   연준 연설은 뒤쪽에 핵심이 있음. 하루 몇 건 안 돼서 넉넉하게.
 BODY_LIMIT = 18000
-# 오래된 연설까지 본문을 받지 않도록 하는 상한(시간).
+# 본문 수집 대상 연설 최대 경과 시간(h)
 MAX_AGE_H = 24
 
 
@@ -68,7 +65,7 @@ async def fetch(client: httpx.AsyncClient) -> list[NewsItem]:
         ts = None
         if getattr(e, "published_parsed", None):
             ts = calendar.timegm(e.published_parsed)
-        # 지난 연설의 본문까지 받아올 이유가 없다. 최근 것만 본다.
+        # 최근 연설만
         if ts and (now - ts) > MAX_AGE_H * 3600:
             continue
         title = getattr(e, "title", "")

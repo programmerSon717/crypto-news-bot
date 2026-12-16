@@ -1,14 +1,11 @@
-"""Trading Economics 뉴스 스트림 — 나라별 경제지표 발표를 구조화된 형태로 받는다.
+"""Trading Economics 뉴스 스트림. 나라별 경제지표 발표를 구조화된 형태로 수집.
 
-investing.com 은 제목 문구로 지표 종류를 추측해야 해서 새는 게 많았다
-(`연준 선호 인플레이션 지표`가 PCE 발표인 걸 문자열로는 못 알아본다).
-Trading Economics 의 스트림 API 는 `category` 로 지표 종류를,
-`country` 로 국가를 직접 준다. 그래서 지표 판정을 문자열 추측이 아니라
-필드 값으로 한다.
+investing.com 은 제목으로 지표 종류를 추측해야 해서 누락이 많았음
+(연준 선호 인플레이션 지표 = PCE 발표인데 문자열로는 판별 불가).
+TE 스트림 API 는 category(지표 종류), country(국가)를 필드로 줘서 그걸로 판정.
 
-참고: 사이트 RSS(`/rss/news.aspx`)는 403 이고, 한국어 페이지는 열리지만
-표를 긁어야 한다. 이 스트림 엔드포인트가 웹 프론트가 실제로 쓰는 것이고
-가장 안정적이다.
+참고: 사이트 RSS(/rss/news.aspx)는 403, 한국어 페이지는 표 파싱 필요.
+이 스트림 엔드포인트가 웹 프론트가 실제 쓰는 거라 제일 안정적.
 """
 import datetime
 import os
@@ -28,9 +25,8 @@ UA = {
     "Accept": "application/json, text/plain, */*",
 }
 
-# 사용자가 지정한 지표만 받는다. category 값을 소문자로 만든 뒤 부분일치로 본다.
-# (TE 는 같은 지표를 나라마다 조금씩 다르게 적는다:
-#  "Producer Prices Change" / "Producer Price Inflation" 등)
+# 사용자 지정 지표만. category 소문자 변환 후 부분일치
+# (TE 는 나라마다 표기가 조금씩 다름. "Producer Prices Change" / "Producer Price Inflation" 등)
 WANTED = {
     "CPI":  ("inflation rate", "core inflation", "cpi", "consumer price"),
     "PCE":  ("pce", "personal spending", "personal income"),
@@ -54,7 +50,7 @@ def _label(category: str | None) -> str | None:
 
 
 def _epoch(raw: str) -> float | None:
-    """'2026-08-28T15:31:10.627' — 시간대 표기가 없는 UTC."""
+    """'2026-08-28T15:31:10.627' 파싱. 타임존 표기 없지만 UTC."""
     try:
         return (datetime.datetime.fromisoformat(raw)
                 .replace(tzinfo=datetime.timezone.utc).timestamp())
@@ -62,10 +58,10 @@ def _epoch(raw: str) -> float | None:
         return None
 
 
-# TE 는 항목마다 중요도 1~3 을 준다. 실측(2026-08-28): 9.5시간에 지표 21건
-# = 하루 약 53건, 그중 16건이 중요도 1(마카오 실업률·불가리아 PPI 같은 것).
-# 기본값 1 은 '전부 받는다'. 탭이 시끄러우면 리포 Variables 에서 2 로 올리면
-# 하루 10건 안팎만 남는다. 코드 수정 없이 조절하라고 환경변수로 뺐다.
+# TE 중요도(1~3) 하한
+# NOTE: 2026-08-28 기준 9.5시간에 지표 21건(하루 약 53건), 그중 16건이 중요도 1
+#   (마카오 실업률, 불가리아 PPI 등). 기본값 1 = 전부 수집. 탭이 시끄러우면 리포 Variables 에서
+#   2 로 올리면 하루 10건 안팎. 코드 수정 없이 조절하려고 환경변수로 뺌.
 MIN_IMPORTANCE = int(os.getenv("TE_MIN_IMPORTANCE", "1"))
 
 
@@ -94,8 +90,8 @@ async def fetch(client: httpx.AsyncClient, size: int = 60) -> list[NewsItem]:
             continue
         country = (row.get("country") or "").strip()
         page = f"{SITE}{row.get('url') or ''}"
-        # 지표 페이지 주소는 발표 때마다 같다. 그대로 쓰면 URL 중복제거에 걸려
-        # 다음 달 발표가 통째로 막힌다. 발표 id 를 붙여 건마다 구분한다.
+        # NOTE: 지표 페이지 URL 은 매번 같아서 그대로 쓰면 중복제거에 걸려 다음 달 발표가 막힘.
+        #   발표 id 붙여서 구분.
         url = f"{page}?i={rid}"
         items.append(
             NewsItem(

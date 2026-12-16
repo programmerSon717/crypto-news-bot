@@ -1,11 +1,10 @@
 """다른 텔레그램 채널을 소스로 수집(Telethon).
 
-봇 API로는 남의 채널을 읽을 수 없어 개인 계정(User API)을 쓴다.
-my.telegram.org 에서 API_ID / API_HASH 를 발급받고 최초 1회 로그인(전화번호+코드)이 필요하다.
-세션은 tg_session.session 파일에 저장되어 이후 자동 로그인된다.
+봇 API 로는 남의 채널을 못 읽어서 개인 계정(User API) 사용.
+my.telegram.org 에서 API_ID / API_HASH 발급 후 최초 1회 로그인(전화번호+코드) 필요.
+세션은 tg_session.session 에 저장돼서 이후 자동 로그인.
 
-주의: 개인 계정 자동화는 텔레그램 정책상 과도한 사용 시 제한될 수 있으므로
-읽기 전용 + 낮은 빈도로만 사용한다.
+NOTE: 개인 계정 자동화는 과하게 쓰면 텔레그램 정책상 제한될 수 있음. 읽기 전용 + 저빈도로만 사용.
 """
 import os
 
@@ -15,11 +14,11 @@ _client = None
 
 
 async def _get_client():
-    """로그인된 Telethon 클라이언트를 반환. 설정/세션이 없으면 None.
+    """로그인된 Telethon 클라이언트 반환. 설정/세션 없으면 None.
 
-    start() 는 미인증 상태에서 stdin 으로 전화번호를 물어보며 무한 대기한다.
-    백그라운드·CI 에서는 그대로 멈춰버리므로 connect() 후 인증 여부만 확인하고,
-    미인증이면 조용히 건너뛴다. (로그인은 tg_login.py 로 사람이 1회 수행)
+    NOTE: start() 는 미인증이면 stdin 으로 전화번호 물어보면서 무한 대기함.
+    백그라운드/CI 에선 그대로 멈추니까 connect() 후 인증 여부만 보고 미인증이면 스킵.
+    (로그인은 tg_login.py 로 직접 1회)
     """
     global _client
     from config import settings
@@ -43,15 +42,15 @@ async def _get_client():
 
 
 async def _to_item(client, entity, ch, msg, with_image: bool) -> NewsItem | None:
-    """텔레그램 메시지 1건 → NewsItem. 대상이 아니면 None.
+    """텔레그램 메시지 1건을 NewsItem 으로 변환. 대상 아니면 None.
 
-    이 채널은 트위터 캡처 + 한 줄 코멘트 형태가 대부분이라 본문이 이미지 안에 있다.
-    따라서 사진이 붙은 글은 캡션이 짧아도 버리지 않고, 이미지를 실어 보낸다.
+    대부분 트위터 캡처 + 한 줄 코멘트라 본문이 이미지 안에 있음.
+    사진 있는 글은 캡션 짧아도 살리고 이미지 같이 보냄.
     """
     text = (msg.message or "").strip()
     has_photo = msg.photo is not None
 
-    # 사진도 없고 캡션도 짧으면 정보가 없는 글(이모지, 인사 등)
+    # 사진 없고 캡션도 짧으면 스킵 (이모지, 인사 등)
     if not has_photo and len(text) < 40:
         return None
 
@@ -107,9 +106,9 @@ async def fetch(limit_per_channel: int = 10, with_image: bool = True) -> list[Ne
 
 
 async def fetch_since(since_epoch: float, with_image: bool = True) -> list[NewsItem]:
-    """지정 시각 이후의 글을 전부 가져온다(백필용).
+    """지정 시각 이후 글 전부 수집 (백필용).
 
-    iter_messages 는 최신순이므로 since 이전 글을 만나면 멈춘다.
+    iter_messages 는 최신순이라 since 이전 글 나오면 중단.
     """
     from config import settings
 
