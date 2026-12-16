@@ -43,6 +43,13 @@ jobs:
 
       - run: pip install -r requirements.txt
 
+      # GitHub 파일 한도 100MB 때문에 루프 시작 전 오래된 중복키 정리 (11-23 부터 푸시 실패)
+      # 12h/48h 나이 제한에 걸리는 키라 동작 영향 없음. 날짜 없는 거래소 공지(~공지)는 제외
+      - name: 상태 DB 정리
+        run: |
+          python -c "import sqlite3,time; c=sqlite3.connect('botstate.sqlite3'); t=time.time()-60*86400; a=c.execute(\"DELETE FROM seen WHERE published_at < ? AND source NOT LIKE '%공지'\",(t,)).rowcount; b=c.execute(\"DELETE FROM seen_urls WHERE first_seen < ? AND source NOT LIKE '%공지'\",(t,)).rowcount; c.commit(); c.execute('VACUUM'); c.close(); print('seen -%d, seen_urls -%d' % (a,b))" || echo "  [경고] DB 정리 실패 — 그대로 진행"
+          ls -l botstate.sqlite3
+
       - name: 상시 폴링 루프
         env:
           PYTHONUNBUFFERED: "1"   # 없으면 로그가 버퍼에 갇혀 취소 시 아무것도 안 남는다
