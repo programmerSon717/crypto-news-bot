@@ -1,11 +1,6 @@
-"""발행된 글 중 크립토와 무관한 글 삭제.
+"""크립토 무관 글(반도체, 정치 등) 정리. 헤드라인 + 요약문으로 판정.
 
-분류 기준이 느슨할 때 올라간 일반 뉴스(반도체, 정치 등) 정리용.
-헤드라인 + 요약문으로 판정함.
-
-    python main.py --purge --dry-run     # 뭐가 지워질지만 확인
-    python main.py --purge               # 실제 삭제
-    python main.py --purge --only 이슈    # 특정 탭만
+    python main.py --purge [--only 이슈] [--dry-run]
 """
 import asyncio
 
@@ -17,7 +12,7 @@ BATCH = 25
 
 
 async def judge(rows: list) -> dict[int, bool]:
-    """{행 인덱스: 크립토 관련 여부} 반환. 판정 실패 건은 True(보존)."""
+    """판정 실패한 건은 True(보존)."""
     out: dict[int, bool] = {}
     for base in range(0, len(rows), BATCH):
         chunk = rows[base:base + BATCH]
@@ -64,13 +59,13 @@ async def run(client, store, only: str | None = None, dry_run: bool = False) -> 
     gone = 0
     for r in drop:
         ok = False
-        # 미러 사본도 같이 삭제 (안 하면 다른 탭에 남음)
+        # mirror_ids 빠뜨리면 다른 탭에 남음
         for mid in [r["message_id"], *r.get("extra_ids", []), *r.get("mirror_ids", [])]:
             if await publisher.delete(client, mid):
                 ok = True
             await asyncio.sleep(0.3)
         if ok:
-            # NOTE: seen 까지 지우면 다음 수집 때 다시 올라옴. 발행기록만 삭제
+            # seen 까지 지우면 다음 수집 때 또 올라옴
             store.drop_published(r["key"])
             gone += 1
 

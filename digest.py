@@ -1,13 +1,8 @@
-"""시간별 다이제스트.
+"""시간별 다이제스트. 탭별 요약 -> 각 탭, 전체 브리핑 -> General.
 
-지난 1시간 발행글을 카테고리별로 요약해서 각 탭에 올리고,
-그 요약을 다시 묶어 전체 브리핑을 General(All 에서 보이는 곳)에 올림.
+    python main.py --digest [--hours 3] [--dry-run]
 
-    python main.py --digest              # 직전 정시 구간
-    python main.py --digest --hours 3    # 3시간 구간
-    python main.py --digest --dry-run    # 발행 없이 출력만
-
-재료는 store 의 published 테이블 (실제 발행된 글만, 중요도 미달로 걸러진 글은 제외).
+재료는 published 테이블만 (중요도 미달로 걸러진 글은 안 들어감).
 """
 import asyncio
 import html
@@ -31,10 +26,7 @@ API = f"https://api.telegram.org/bot{settings.telegram_bot_token}/sendMessage"
 
 
 def window_bounds(hours: int, now: datetime | None = None) -> tuple[float, float, str]:
-    """직전 정시까지의 구간 [start, end) 와 표시용 라벨 반환.
-
-    NOTE: 진행 중인 시간대를 요약하면 늦게 들어온 글이 빠져서 항상 정시로 자름
-    """
+    """[start, end), label. 진행 중인 시간대는 늦게 온 글이 빠져서 정시로 자름."""
     now = now or datetime.now(tz=KST)
     end = now.replace(minute=0, second=0, microsecond=0)
     start = end - timedelta(hours=hours)
@@ -44,10 +36,6 @@ def window_bounds(hours: int, now: datetime | None = None) -> tuple[float, float
 
 
 def tab_name(category: str) -> str:
-    """내부 분류 키를 실제 탭 이름으로 변환.
-
-    NOTE: 예전엔 'Global Macro' 같은 내부 키가 그대로 발행돼서 어느 탭인지 헷갈렸음
-    """
     entry = topics.CATEGORIES.get(category)
     return entry[0] if entry else category
 
@@ -73,7 +61,7 @@ def render_overview(label: str, total: int, data: dict) -> str:
     blocks = []
     for row in data.get("by_category", []):
         name = e(tab_name(row.get("category", "")))
-        # 새 형식 lines(여러 줄), 옛 형식 line(한 줄) 둘 다 지원
+        # 옛 형식(line 한 줄) 호환
         items = row.get("lines") or ([row["line"]] if row.get("line") else [])
         if not items:
             continue
@@ -121,7 +109,6 @@ async def run(client: httpx.AsyncClient, store, hours: int = 1,
         print(f"[digest] {label}: 발행된 글이 없어 건너뜀")
         return
 
-    # 카테고리별 그룹핑 (탭 순서대로 정렬)
     order = list(topics.CATEGORIES)
     grouped: dict[str, list] = {}
     for it in items:
@@ -166,7 +153,7 @@ async def run(client: httpx.AsyncClient, store, hours: int = 1,
     if not summaries:
         return
 
-    # 전체 브리핑: General 토픽(thread 없이 발행)에 올려야 All 에서 보임
+    # thread 없이 올려야 General -> All 에서 보임
     scope = "overview"
     if store.digest_done(scope, end):
         print("[digest] 전체 브리핑: 이미 발행됨 — 건너뜀")

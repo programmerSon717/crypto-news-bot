@@ -1,4 +1,4 @@
-"""Telegram Bot API로 채널에 발행. HTML parse mode + blockquote로 스크린샷 포맷 재현."""
+"""텔레그램 채널 발행. parse_mode=HTML."""
 import asyncio
 import html
 import re
@@ -14,10 +14,7 @@ API = f"https://api.telegram.org/bot{settings.telegram_bot_token}/sendMessage"
 
 async def _post(client: httpx.AsyncClient, method: str, *, json=None, data=None,
                 files=None, tries: int = 5) -> dict | None:
-    """텔레그램 API 호출. 429 받으면 retry_after 만큼 쉬고 재시도.
-
-    NOTE: 이거 없으면 연속 발행 때 조용히 실패함 (재정렬 중 429로 73건 날린 적 있음)
-    """
+    """429 면 retry_after 만큼 쉬고 재시도. 빼면 재정렬 중 429로 73건 날아감."""
     url = f"https://api.telegram.org/bot{settings.telegram_bot_token}/{method}"
     for attempt in range(tries):
         r = await client.post(url, json=json, data=data, files=files, timeout=60)
@@ -36,7 +33,6 @@ async def _post(client: httpx.AsyncClient, method: str, *, json=None, data=None,
             await asyncio.sleep(wait)
             continue
 
-        # 5xx 는 일시 장애일 수 있어서 재시도
         if 500 <= r.status_code < 600 and attempt < tries - 1:
             await asyncio.sleep(2 * (attempt + 1))
             continue
@@ -49,40 +45,22 @@ async def _post(client: httpx.AsyncClient, method: str, *, json=None, data=None,
 
 
 def render(data: dict, url: str) -> str:
-    """본문 렌더링 (스크린샷 포맷):
-
-    📕 헤드라인
-
-    ☑️ 상황 요약
-
-    📁 소제목
-    ┃ • bullet
-    ┃ • bullet
-
-    🐧 코멘트
-
-    기사 원문
-
-    #국내
-    """
     e = html.escape
     bullets = "\n".join(f"• {e(b)}" for b in data.get("bullets", []))
     tags = _build_tags(data)
 
     def field(key: str, emoji: str) -> str:
-        """모델이 이모지를 앞에 붙여 줄 때가 있어서 중복 제거."""
+        # 모델이 이모지를 앞에 붙여 줄 때 있음
         return (data.get(key) or "").strip().removeprefix(emoji).strip()
 
     lede = field("lede", "☑️")
     comment = field("comment", "🐧")
 
-    # 캡션에 제목 들어갔으면 본문에선 생략
     parts = [] if data.get("_headline_in_caption") else [
         f"{data.get('header_emoji', '📰')} <b>{e(data['headline'])}</b>", ""
     ]
     parts += [f"☑️ {e(lede)}"]
 
-    # 퍼온 글은 원 게시자 원문 그대로 표시
     origin_text = (data.get("origin_text") or "").strip()
     if origin_text:
         author, _ = origin_of(data)
@@ -98,40 +76,35 @@ def render(data: dict, url: str) -> str:
         f"<blockquote>{bullets}</blockquote>",
     ]
 
-    # 트위터 캡처 인사이트 전용 필드 (있을 때만 출력)
+    # 트윗 캡처 인사이트 전용
     for emoji, key, label in (
         ("📌", "context", T("insight_context")),
         ("📈", "impact", T("insight_impact")),
         ("🔍", "watch", T("insight_watch")),
     ):
         val = (data.get(key) or "").strip()
-        # 이모지 중복 제거
         val = val.removeprefix(emoji).strip()
         if val:
             parts += ["", f"{emoji} <b>{label}</b>", e(val)]
 
-    # NOTE: 모델이 코멘트 앞에 🐧 를 붙여 줄 때가 있어서 안 지우면 "🐧 🐧 ..." 됨
+    # 안 지우면 펭귄 두 번 찍힘
     comment = comment.removeprefix("🐧").strip()
     parts += ["", f"🐧 {e(comment)}", ""]
 
-    # 기존 글과 겹치지만 새 내용이 있는 경우 업데이트 내용 표시
     note = (data.get("update_note") or "").strip().removeprefix("🔁").strip()
     if note:
         parts += ["", f"🔁 <b>{T('update')}</b>", e(note), ""]
 
-    # 백필 등 실시간 아닌 글은 게시 시각 표시
+    # 백필 글만 값 있음
     posted = data.get("_posted_label")
-    if posted and not data.get("_headline_in_caption"):   # 캡션에 있으면 생략
+    if posted and not data.get("_headline_in_caption"):
         parts += [f"🕒 {e(posted)} {T('posted')}", ""]
 
     parts += [_source_line(data, url), "", e(tags)]
     return "\n".join(parts)
 
 
-# 소스 이름에서 수집 경로 꼬리표 제거용 (매체명만 표시)
-#   "규제:미국(Bloomberg.com)"         구글뉴스 규제 검색
-#   "CoinPost(일본)" "SCMP(홍콩)"       지역 표시
-#   "CryptoSlate 규제" "로이터(크립토)"  같은 매체의 피드 구분
+# 소스명 꼬리표 떼고 매체명만. ex) "규제:미국(Bloomberg.com)", "CoinPost(일본)", "로이터(크립토)"
 _GNEWS = re.compile(r"^규제:[^(]*\((.+)\)$")
 _TAIL_PAREN = re.compile(r"\s*\((.+)\)\s*$")
 _TAIL_WORD = re.compile(r"\s+(규제|정책|크립토)$")
@@ -139,17 +112,12 @@ _DROPPABLE = {"일본", "홍콩", "아시아", "싱가포르", "베트남", "중
               "미국", "영국", "UAE", "규제", "정책", "크립토"}
 
 
-# 해시태그 제외 대상
-#   - 내부 분류 키 (US Rates 가 #US_Rates 로 실제 발행된 적 있음)
-#   - #국내/#해외 같은 막연한 태그 (탭 이름 태그와 겹침)
+# 내부 키가 #US_Rates 로 나간 적 있음. 막연한 태그도 같이 막음
 _VAGUE_TAGS = {"국내", "해외", "국내외"}
 
 
 def _tab_tag(category: str) -> str:
-    """분류 키를 탭 이름 해시태그로 변환. ex) 'US Rates' -> '#미국매크로'
-
-    이모지, 공백 제거. NOTE: 모델에 맡기면 실제 탭과 다른 태그를 뱉어서 코드에서 생성함
-    """
+    """ex) 'US Rates' -> '#미국매크로'. 모델에 맡기면 탭과 다른 태그 뱉음."""
     import topics as _topics
     entry = _topics.CATEGORIES.get(category)
     name = entry[0] if entry else category
@@ -158,13 +126,12 @@ def _tab_tag(category: str) -> str:
 
 
 def _build_tags(data: dict) -> str:
-    """탭 이름 태그 + 모델이 준 주제 태그."""
     import topics as _topics
     banned = set()
     for key, (name, _c) in _topics.CATEGORIES.items():
-        if " " in key:                       # 여러 단어 내부 키만 차단
+        if " " in key:
             banned |= {key.replace(" ", "").lower(), key.replace(" ", "_").lower()}
-        # 탭 이름 태그도 차단 (안 하면 #ExchangeWatch #ExchangeWatch 중복)
+        # 안 막으면 #ExchangeWatch 두 번 붙음
         t = _tab_tag(key)
         if t:
             banned.add(t[1:].lower())
@@ -184,22 +151,21 @@ def _build_tags(data: dict) -> str:
             continue
         if t not in out:
             out.append(t)
-    return " ".join(out[:4])          # 최대 4개
+    return " ".join(out[:4])
 
 
 def source_label(raw: str) -> str:
-    """수집처 내부 이름을 표시용 매체명으로 변환."""
     s = (raw or "").strip()
     if not s:
         return ""
-    m = _GNEWS.match(s)          # 규제:미국(Bloomberg.com) 에서 Bloomberg.com 추출
+    m = _GNEWS.match(s)
     if m:
         s = m.group(1).strip()
     m = _TAIL_PAREN.search(s)
     if m:
         inner = m.group(1).strip()
         head = s[:m.start()].strip()
-        # 지역/피드 표시거나 앞부분 반복(도메인 포함)이면 제거
+        # 지역/피드 표시거나 앞부분 반복(도메인)이면 뗌
         norm_head = head.replace(" ", "").lower()
         norm_inner = re.sub(r"\.(com|net|org|kr|jp|co\.kr|news|pro|io|info)$", "",
                             inner.replace(" ", "").lower())
@@ -209,12 +175,12 @@ def source_label(raw: str) -> str:
 
 
 def origin_of(data: dict) -> tuple[str, str]:
-    """(표시 이름, 주소) 반환. 주소 모르면 빈 문자열."""
+    """주소 모르면 ''."""
     origin_url = (data.get("origin_url") or "").strip()
     author = (data.get("origin_author") or "").strip()
     platform = (data.get("origin_platform") or "").strip()
 
-    # 핸들만 있으면 계정 페이지로 링크 (트윗 주소는 추측 불가)
+    # 트윗 주소는 추측 불가. 계정 페이지까지만
     if not origin_url and author.startswith("@") and platform == "X":
         origin_url = f"https://x.com/{author[1:]}"
 
@@ -222,13 +188,8 @@ def origin_of(data: dict) -> tuple[str, str]:
 
 
 def _source_line(data: dict, url: str) -> str:
-    """출처 줄 생성.
-
-    퍼온 글은 캡처한 채널 말고 원 게시물을 출처로 씀.
-    원문 주소를 모르면 게시자 이름만 쓰고 링크는 생략 (주소 지어내지 않음).
-    """
+    """퍼온 글은 원 게시물이 출처. 주소 모르면 이름만 (링크 지어내지 말 것)."""
     e = html.escape
-    # 퍼온 글 아니면 수집처가 원문 (RSS 기사 등)
     if not (data.get("_repost") or data.get("_insight")):
         link = f'<a href="{e(url)}">{T("source_link")}</a>'
         media = source_label(data.get("_source_name", ""))
@@ -242,7 +203,7 @@ def _source_line(data: dict, url: str) -> str:
 
 async def send_raw(client: httpx.AsyncClient, text: str, thread_id: int | None,
                    reply_to: int | None = None) -> int | None:
-    """렌더링된 본문 그대로 발행 (탭 이동, 재정렬용)."""
+    """reroute/resort 용."""
     payload = {
         "chat_id": settings.telegram_channel_id,
         "text": text,
@@ -264,11 +225,10 @@ async def delete(client: httpx.AsyncClient, message_id: int) -> bool:
     return result is not None
 
 
-CAPTION_LIMIT = 1024   # 텔레그램 캡션 최대 길이
+CAPTION_LIMIT = 1024
 
 
 def render_caption(data: dict) -> str:
-    """사진 캡션 (제목 + 게시시각 + 출처)."""
     e = html.escape
     parts = [f"{data.get('header_emoji', '📰')} <b>{e(data['headline'])}</b>"]
     posted = data.get("_posted_label")
@@ -279,10 +239,8 @@ def render_caption(data: dict) -> str:
 
 async def publish(client: httpx.AsyncClient, data: dict, url: str,
                   image_url: str = "", image: bytes | None = None) -> int | None:
-    """발행 후 message_id 반환. 실패 시 None.
-
-    NOTE: 캡처는 직접 업로드함. 링크 미리보기로 하면 텔레그램이 렌더링을 건너뛸 때가 있음
-    캡션 1024자 제한 때문에 사진(제목만) + 본문(답글) 두 개로 나눠서 보냄.
+    """캡처는 직접 업로드 (링크 미리보기는 텔레그램이 가끔 안 그림).
+    캡션 1024자 제한 때문에 사진 + 본문(답글) 두 개로 나눔.
     """
     category = data.get("category")
     thread_id = topics.thread_id_for(category) if category else None
@@ -299,13 +257,13 @@ async def publish(client: httpx.AsyncClient, data: dict, url: str,
 
     data["_headline_in_caption"] = photo_id is not None
     text = render(data, url)
-    data["_rendered"] = text   # 탭 이동 시 재사용
+    data["_rendered"] = text
 
     payload = {
         "chat_id": settings.telegram_channel_id,
         "text": text,
         "parse_mode": "HTML",
-        # 링크 미리보기 끔 (사진이랑 겹침)
+        # 사진이랑 겹침
         "link_preview_options": {"is_disabled": True},
     }
     if thread_id:
@@ -318,12 +276,10 @@ async def publish(client: httpx.AsyncClient, data: dict, url: str,
         return photo_id
 
     body_id = result.get("message_id")
-    # 사진 + 본문 id 둘 다 저장 (삭제용)
     data["_message_ids"] = [i for i in (photo_id, body_id) if i]
 
     pic = " +캡처" if photo_id else ""
     print(f"[publisher] 발행 완료{where}{pic}: {data['headline'][:50]}")
-    # 사진 있으면 사진 id 가 대표 id
     return photo_id or body_id
 
 
@@ -341,20 +297,18 @@ async def _send_photo(client: httpx.AsyncClient, image: bytes, caption: str,
                          files={"photo": ("capture.jpg", image, "image/jpeg")})
     if result is None:
         return None
-    # file_id 저장 (재정렬 때 재업로드 없이 사용)
     sizes = result.get("photo") or []
     if sizes:
         _last_file_id.append(sizes[-1].get("file_id", ""))
     return result.get("message_id")
 
 
-# 직전 sendPhoto 의 file_id 임시 보관 (publish() 에서 꺼내 씀)
+# 직전 sendPhoto file_id
 _last_file_id: list[str] = []
 
 
 async def send_photo_by_id(client: httpx.AsyncClient, file_id: str, caption: str,
                            thread_id: int | None) -> int | None:
-    """file_id 로 사진 재전송 (재업로드 없음)."""
     payload = {
         "chat_id": settings.telegram_channel_id,
         "photo": file_id,

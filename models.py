@@ -3,29 +3,27 @@ from dataclasses import dataclass
 
 @dataclass
 class NewsItem:
-    source: str          # 수집처 이름 (예: "Binance 공지", "블록미디어")
-    unique_id: str       # 소스 내 고유값 (URL, article id 등). 중복제거 키
+    source: str
+    unique_id: str       # dedup 키 (URL or article id)
     title: str
     url: str
-    body: str = ""       # 본문 또는 요약문 (있으면 요약 품질 올라감)
-    region_hint: str = ""  # "국내" / "해외" 힌트 (LLM이 최종 판단)
-    published_at: float | None = None  # 발행시각(epoch), 백필 날짜 필터용. 모르면 None
+    body: str = ""
+    region_hint: str = ""  # 힌트일 뿐, 최종 판단은 LLM
+    published_at: float | None = None  # epoch. 백필 날짜 필터용
 
-    # 트위터 캡처처럼 본문이 이미지인 경우. 값 있으면 summarizer 가 비전 모델로 처리
+    # 트윗 캡처 등. 있으면 비전 모델로 요약
     image: bytes | None = None
     image_mime: str = "image/jpeg"
-    image_url: str = ""  # 원본 이미지 주소 (지연 다운로드용)
+    image_url: str = ""  # 지연 다운로드용
 
-    # 탭 강제 지정. 값 있으면 모델/country.enforce 결과 무시
-    # ex) 블록미디어 리서치는 키워드로 걸러서 무조건 이슈 탭
+    # 있으면 모델/country.enforce 결과 무시 (ex. 블록미디어 리서치 -> 이슈)
     force_category: str = ""
 
-    # FOMC, 연준 연설 등 상세 요약 대상 (summarize_briefing 사용)
+    # FOMC, 연준 연설 등. summarize_briefing 로 감
     deep: bool = False
 
-    # 추가로 한 부 더 보낼 탭. 비어있으면 미러 안 함
-    # NOTE: FOMC, 미국 거시, 잭슨홀은 Global Macro + 이슈 탭 둘 다 올림 (사용자 요청)
+    # FOMC, 미국 거시, 잭슨홀은 Global Macro + 이슈 둘 다 올림 (요청사항)
     mirror_to: str = ""
 
-    # 퍼온 글의 원 출처 (채널이 캡처한 트윗/공지 원문 주소 등). 없으면 url 사용
+    # 퍼온 글 원문 주소. 없으면 url
     origin_url: str = ""
