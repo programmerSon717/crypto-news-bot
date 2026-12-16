@@ -1,4 +1,4 @@
-"""요약/코멘트 생성용 프롬프트. 채널 스타일은 전부 여기서 제어."""
+"""LLM 프롬프트. 문자열 한 글자라도 바꾸면 발행문 달라짐"""
 
 import glossary
 
@@ -326,9 +326,7 @@ JSON 외 텍스트나 마크다운 백틱을 절대 포함하지 마세요.
 3) 나머지 민간·시장·사건은 → 이슈 (예: 현물 ETF 자금 유입, 토큰화 주식 상장, 해킹, 거래소 상장)"""
 
 
-# ---- 중요 정책 이벤트 심층 요약 ----
-# FOMC 성명, 연준 의장 연설, 잭슨홀 같은 건은 bullet 3~6개로 부족함.
-# 논점별 번호 + 수치 그대로 옮기는 형태 (요청 사항). 말투/형식은 기존과 동일
+# FOMC/연준 의장 연설/잭슨홀용. bullet 3~6개로는 논점 다 못 담음
 BRIEFING_SYSTEM_PROMPT = """당신은 크립토/블록체인 뉴스를 큐레이션하는 한국어 텔레그램 채널의 편집자입니다.
 지금 다루는 것은 **FOMC·연준 의장 연설·잭슨홀 같은 최상위 정책 이벤트**입니다.
 평소 기사와 달리 **원문을 끝까지 읽고 논점을 빠짐없이 정리**해야 합니다.
@@ -435,7 +433,7 @@ JSON으로만 응답하세요. JSON 외 텍스트나 마크다운 백틱을 절�
 
 
 def build_reroute_prompt(rows: list) -> str:
-    """여러 건 일괄 판정용 프롬프트 (건당 호출하면 수십 분 걸림)."""
+    """일괄 판정. 건당 호출하면 수십 분 걸림"""
     lines = []
     for i, r in enumerate(rows):
         lede = f" | {r['lede']}" if r.get("lede") else ""
@@ -538,10 +536,7 @@ def build_insight_prompt(caption: str, url: str, posted_at: str,
 
 
 def build_recent_block(recent: list) -> str:
-    """이미 발행한 글 목록 블록. 중복/업데이트 판정용.
-
-    요약 호출에 같이 실어 보내서 추가 호출 없음 (따로 하면 한도 두 배).
-    """
+    # 중복 판정 따로 호출하면 한도 두 배라 요약 호출에 끼워 보냄
     if not recent:
         return ""
     lines = []
@@ -555,8 +550,7 @@ def build_recent_block(recent: list) -> str:
 
 def build_user_prompt(source: str, title: str, url: str, body: str, region_hint: str,
                       recent: list | None = None) -> str:
-    # 고유명사 사전은 원문에 그 이름이 있을 때만 붙임 (glossary 참고)
-    # NOTE: 사전 전체를 매번 넣으면 토큰 늘어서 무료 한도 깎임
+    # 사전은 원문에 나온 이름만. 통째로 넣으면 토큰 늘어서 한도 깎임
     return f"""다음 뉴스를 처리하세요.
 
 수집처: {source}
@@ -567,9 +561,7 @@ URL: {url}
 {glossary.prompt_block(title, body)}{build_recent_block(recent or [])}"""
 
 
-# ---- 단어 단위 재번역 ----
-# 요약 JSON 에 가나/한자 남았을 때 해당 조각만 고침
-# NOTE: 전체 재작성시키면 인명, 수치가 바뀔 수 있음 (RULES 10-2)
+# lang.py 용. 조각만 고침. 통째 재작성시키면 인명/수치 바뀜 (RULES 10-2)
 TERM_FIX_SYSTEM_PROMPT = """너는 한국어 표기 교정기다.
 
 일본어·중국어 기사를 한국어로 옮기다 만 조각들을 받는다.
@@ -590,9 +582,7 @@ def build_term_fix_prompt(tokens: list[str]) -> str:
     return "다음 조각들을 한국어 표기로 바꿔라.\n" + "\n".join(f"- {t}" for t in tokens)
 
 
-# ---- 자료검색 탭: 후보 중에서 골라 답변 ----
-# NOTE: 모델은 후보 선택만 함. 후보 밖 사실을 붙이면 틀려도 검증 불가.
-# 원문은 이미 채널에 발행돼 있어서 링크로 보냄 (기사 재작성 불필요)
+# 자료검색. 후보 선택만 시킴. 후보 밖 내용 붙이면 틀려도 검증 못 함
 ANSWER_SYSTEM_PROMPT = """당신은 한국어 크립토 뉴스 채널의 자료 검색 도우미입니다.
 사용자의 질문과, 이 채널이 발행한 기사 후보 목록을 받습니다.
 후보 중에서 질문에 답하는 기사를 골라 JSON으로만 응답하세요.
@@ -622,10 +612,7 @@ ANSWER_SYSTEM_PROMPT = """당신은 한국어 크립토 뉴스 채널의 자료 
 
 
 def build_answer_prompt(question: str, hits: list) -> str:
-    """자료검색 질문 + 후보 목록 프롬프트.
-
-    후보는 헤드라인, 리드만 보냄. 본문까지 넣으면 토큰만 몇 배 늘고 선택엔 도움 안 됨.
-    """
+    # 헤드라인/리드만. 본문 넣어도 선택 정확도는 그대로고 토큰만 늘어남
     import time as _t
     lines = []
     for i, h in enumerate(hits):
