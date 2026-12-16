@@ -1,6 +1,6 @@
 # 대기 중인 작업
 
-새 세션에서는 이 파일부터 본다. 끝난 항목은 지운다.
+작업 전에 이 파일부터 본다. 끝난 항목은 지운다.
 
 최종 갱신: 2026-09-04
 
@@ -37,7 +37,7 @@ cd ~/Desktop/HanwhaDAPnews && python3 tools/measure_daily.py --stdout
 
 영문 리포에 이 시크릿이 없어서 자체 체인이 끊기고 cron 공백이 그대로 정지가 된다. 2026-09-03 에 실제로 3시간 넘게 멈췄다. 로그: `다음 루프 예약 실패 (HTTP ...)`
 
-사용자가 만들어야 한다. fine-grained PAT, `crypto-news-bot-en` 만, Actions: Read and write, 만료 없음. 등록 방법은 `crypto-news-bot-en/HANDOFF.local.md`.
+직접 만들어야 한다. fine-grained PAT, `crypto-news-bot-en` 만, Actions: Read and write, 만료 없음. 등록 방법은 `crypto-news-bot-en/HANDOFF.local.md`.
 
 ## 3. launchd 자동 측정 (권한 문제로 막힘)
 
@@ -136,4 +136,4 @@ key   681977d557b0f935941360c956edb1a22774307ebd3e2894803e7a45f3a266c5
 
 TODO: 다음에 DB 를 손댈 일이 생기면(루프가 쉬는 사이에) 위 값으로 고친다. `store.update_published_location(key, 8776, 59, "US Policy")` 한 줄.
 
-같은 시간대 다이제스트("🇰🇷한국정책 · 09월 17일 05시~06시 정리")에는 그 기사 요약이 남아 있다. 다이제스트는 별도 메시지라 같이 안 옮겨진다. 사용자 결정으로 그대로 둔다.
+같은 시간대 다이제스트("🇰🇷한국정책 · 09월 17일 05시~06시 정리")에는 그 기사 요약이 남아 있다. 다이제스트는 별도 메시지라 같이 안 옮겨진다. 일부러 그대로 둔다.
