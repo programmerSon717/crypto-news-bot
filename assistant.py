@@ -1,62 +1,43 @@
-"""자료검색 — 봇에게 1:1로 물으면 발행 이력에서 찾아 답한다.
+"""자료검색. 봇에게 1:1로 질문하면 발행 이력에서 찾아서 답함.
 
     python main.py --answer                # 기본 240초 동안 질문을 받는다
     python main.py --answer --seconds 60
     python main.py --ask "체인링크 요번에 업뎃된거 뭐임?"   # 콘솔에서 시험
 
-## 구조
+구조:
+    질문 -> 검색(코드, 무료) -> 판단(모델 1회) -> 요약 + 원본 글 링크
 
-    질문  →  검색(코드, 공짜)  →  판단(모델 1회)  →  요약 + 원본 글 링크
+검색은 코드, 판단은 모델. search 가 BM25 로 후보 6건 뽑고 모델은 그중 맞는 걸 골라
+한두 문장으로 답함. 원문은 이미 채널에 있으니 본문은 다시 안 쓰고 링크만 보냄
+(발행 때 저장한 message_id, thread_id 로 생성. search.channel_link).
+모델은 고르기만 함. 후보 밖 내용을 말하면 틀려도 검증할 방법이 없어서.
 
-**검색은 코드가, 판단은 모델이** 한다. `search` 가 BM25 로 후보 6건을 뽑고,
-모델은 그 중에서 질문에 맞는 것을 고르고 한두 문장으로 답한다. 기사 본문을
-다시 쓰지 않는다 — 원문은 이미 채널에 발행돼 있으므로 **링크로 보낸다**.
-(발행 때 저장한 `message_id`·`thread_id` 로 링크를 만든다. `search.channel_link`)
+한도:
+    발행용 Gemini 무료 한도를 이 기능이 잡아먹으면 안 됨 (발행 멈추는 것보단 검색이 투박한 게 나음).
+    - 질문 1건당 모델 호출 1회 (고르기 + 답 한 번에)
+    - 하루 DAILY_BUDGET 회 넘으면 모델 없이 검색 결과만
+    - 한도 소진된 날(summarizer.all_exhausted)도 검색 결과만
+    모델 없어도 기능은 동작함. 답변 문장만 빠짐.
 
-모델이 하는 일은 '고르기'다. 기사를 새로 쓰거나 사실을 더하지 않는다.
-후보 밖의 이야기를 하면 답이 틀려도 확인할 길이 없기 때문이다.
+왜 그룹 탭이 아니라 1:1 인지:
+    처음엔 자료검색 토픽에서 주고받았는데 텔레그램 그룹 토픽은 전부 공개라
+    A가 뭘 검색했는지 B, C가 다 보고 ALL 탭에도 쌓임. 사람별로 다른 화면을 줄 방법 없음.
+    그래서 질문/답은 봇과의 1:1 에서만. 그룹 탭에 질문하면 답 대신 "1:1로 물어보라" 안내만 함.
+    단, 텔레그램은 봇이 먼저 말을 못 걸어서 사용자가 한 번 봇 대화 열고 시작을 눌러야 함(1회).
 
-## 한도
+사용 가능 대상:
+    그룹 멤버만. 1:1 은 누구나 열 수 있으니 getChatMember 로 뉴스 그룹 멤버인지 확인하고
+    아니면 응답 안 함 (회사 뉴스 아카이브라 외부 공개 금지). 확인 결과는 잠깐 캐시.
 
-**발행이 쓰는 Gemini 무료 한도를 이 기능이 빼앗으면 안 된다.** 발행이 멈추는
-것보다 검색이 투박한 게 낫다. 그래서
- · 질문 1건당 모델 호출은 **1회**로 묶는다(고르기와 답을 한 번에 받는다).
- · 하루 `DAILY_BUDGET` 회를 넘으면 모델을 부르지 않고 **검색 결과만** 보낸다.
- · 한도가 소진된 날(`summarizer.all_exhausted`)도 검색 결과만 보낸다.
-즉 모델이 없어도 기능은 돌아간다. 답변 문장이 없어질 뿐이다.
+설정:
+    1. 사용자마다 봇과 1:1 대화 열고 시작 누르기(1회). 이걸로 끝.
+    2. (선택) python setup_topics.py 로 자료검색 탭 만들어두면 거기 질문한 사람에게
+       1:1 안내함. 탭 없어도 1:1 은 그냥 됨.
+    3. (권장) GEMINI_SEARCH_API_KEY 따로 설정. 없으면 답변 생성이 발행 몫 한도를 깎음(config 주석 참고).
 
-## 왜 그룹 탭이 아니라 1:1 대화인가
-
-처음엔 '자료검색' 토픽에서 주고받게 만들었다. 그런데 **텔레그램 그룹 토픽은
-구조적으로 전부 공개**다 — A가 무엇을 검색했는지 B·C가 그대로 보고, ALL 탭에도
-쌓인다. 토픽별로 사람마다 다른 화면을 보여줄 방법은 없다.
-
-그래서 질문은 **봇과의 1:1 대화에서만** 받고 거기로만 답한다. 그룹에는 아무것도
-남지 않는다. 그룹 탭에 질문을 쓰면 답하지 않고 "1:1로 물어보라"고만 알린다 —
-거기서 답하면 그 내용이 모두에게 보이기 때문이다.
-
-대가가 하나 있다. **텔레그램은 봇이 먼저 말을 걸 수 없다.** 쓰는 사람이 한 번
-봇과의 대화를 열고 '시작'을 눌러야 한다(1회). 그 전에는 봇이 답을 보낼 수 없다.
-
-## 누가 쓸 수 있나
-
-**그룹 멤버만.** 1:1 대화는 누구나 열 수 있으므로, 질문이 오면 그 사람이 뉴스
-그룹의 멤버인지 확인하고(`getChatMember`) 아니면 답하지 않는다. 회사 뉴스
-아카이브가 아무에게나 열리면 안 된다. 확인 결과는 잠깐 캐시한다.
-
-## 설정
-
- 1. 쓸 사람마다 봇과의 1:1 대화를 열고 '시작'을 누른다(1회). 그게 전부다.
- 2. (선택) `python setup_topics.py` — '자료검색' 탭을 만들어 두면 거기 질문을
-    쓴 사람에게 "1:1로 물어보라"고 안내한다. 탭이 없어도 1:1 은 그냥 된다.
- 3. (권장) `GEMINI_SEARCH_API_KEY` 를 따로 넣는다. 안 넣으면 답변 생성이
-    **발행 몫 한도를 깎는다**(config 주석 참고).
-
-## webhook 과 같이 쓸 수 없다
-
-`getUpdates` 는 webhook 이 설정돼 있으면 409 로 실패한다. 이 봇은 webhook 을
-쓰지 않으므로 문제가 없지만, 나중에 webhook 으로 옮길 때는 이 모듈의 수신부만
-바꾸면 된다 — `compose()` 는 그대로 쓸 수 있다.
+webhook 과 같이 못 씀:
+    getUpdates 는 webhook 설정돼 있으면 409 로 실패. 지금은 webhook 안 써서 문제 없음.
+    나중에 webhook 으로 옮기면 수신부만 바꾸면 되고 compose() 는 그대로 사용 가능.
 """
 
 import asyncio
@@ -77,7 +58,7 @@ TOPIC_NAME = "자료검색"
 
 
 def _bot_token() -> str:
-    """질문을 받고 답할 봇. 따로 지정이 없으면 발행 봇을 그대로 쓴다."""
+    """질문 받는 봇 토큰. 지정 없으면 발행 봇 사용."""
     return settings.assistant_bot_token or settings.telegram_bot_token
 
 
@@ -86,29 +67,31 @@ def _api(method: str, token: str | None = None) -> str:
 
 
 def _bot_id(token: str) -> str:
-    """토큰 앞부분이 봇 id 다. 수신 위치(offset)를 봇별로 따로 기억하기 위해 쓴다 —
-    봇을 바꾸면 update_id 체계가 달라서 이전 offset 을 쓰면 안 된다."""
+    """토큰 앞부분(봇 id). offset 을 봇별로 저장하는 데 사용.
+
+    봇 바꾸면 update_id 체계가 달라서 이전 offset 쓰면 안 됨.
+    """
     return (token or "").split(":", 1)[0] or "0"
 
-# 모델에게 보여 줄 후보 수. 늘려도 정확도가 오르지 않고 토큰만 든다.
+# 모델에 넘길 후보 수 (늘려도 정확도는 그대로, 토큰만 늘어남)
 CANDIDATES = int(os.getenv("ANSWER_CANDIDATES", "6"))
-# 답에 함께 붙일 원본 글 최대 개수.
+# 답에 붙일 원본 글 최대 개수
 MAX_LINKS = int(os.getenv("ANSWER_MAX_LINKS", "3"))
-# 하루 모델 호출 상한. 발행 한도를 지키기 위한 것이다(위 '한도' 참고).
+# 하루 모델 호출 상한 (발행 한도 보호용, 모듈 docstring 참고)
 DAILY_BUDGET = int(os.getenv("ANSWER_DAILY_BUDGET", "60"))
-# getUpdates 롱폴링 대기(초). 텔레그램이 권하는 범위.
+# getUpdates 롱폴링 대기(초), 텔레그램 권장 범위
 POLL_TIMEOUT = int(os.getenv("ANSWER_POLL_TIMEOUT", "25"))
 
 _CMD = re.compile(r"^/(찾아|검색|ask|find)(@\S+)?\s*")
 
 
-# ── 한도 계산 ────────────────────────────────────────────────
+# ---- 한도 계산 ----
 
 KST = timezone(timedelta(hours=9))
 
 
 def _today() -> str:
-    """한도는 KST 기준으로 센다 — 발행 한도 관리와 같은 기준이어야 한다."""
+    """KST 기준 날짜 (발행 한도와 기준 맞춤)."""
     return datetime.now(tz=KST).strftime("%Y-%m-%d")
 
 
@@ -129,10 +112,10 @@ def _budget_spend(store) -> None:
     store.kv_set("answer_budget", f"{_today()}::{used}")
 
 
-# ── 답 만들기 ────────────────────────────────────────────────
+# ---- 답변 생성 ----
 
 async def compose(store, question: str, now: float | None = None) -> str:
-    """질문 → 보낼 메시지(HTML). 모델을 못 쓰면 검색 결과만 담는다."""
+    """질문에 대한 답변 메시지(HTML) 생성. 모델 못 쓰면 검색 결과만."""
     idx = search.index(store)
     hits = idx.search(question, limit=CANDIDATES, now=now)
     if not hits:
@@ -141,8 +124,8 @@ async def compose(store, question: str, now: float | None = None) -> str:
 
     answer = ""
     picked = list(range(min(MAX_LINKS, len(hits))))
-    # 모델이 "맞는 게 없다"고 한 경우. 그때는 후보를 **관련 글로 내세우지 않는다** —
-    # 없다고 말하면서 기사 세 건을 붙이면 읽는 사람이 그게 답인 줄 안다.
+    # 모델이 맞는 게 없다고 한 경우 후보를 관련 글로 보여주지 않음
+    # (없다면서 기사 세 건 붙이면 그게 답인 줄 앎)
     nothing_fits = False
 
     may_call = _budget_left(store) > 0 and not summarizer.all_exhausted()
@@ -155,14 +138,14 @@ async def compose(store, question: str, now: float | None = None) -> str:
         if data:
             answer = (data.get("answer") or "").strip()
             raw = data.get("picks") or []
-            # 모델이 범위를 벗어난 번호를 주는 일이 있다. 조용히 걸러낸다.
+            # 범위 밖 번호가 가끔 옴. 그냥 버림
             idxs = [int(i) for i in raw
                     if isinstance(i, (int, str)) and str(i).isdigit()
                     and 0 <= int(i) < len(hits)]
             if idxs:
                 picked = list(dict.fromkeys(idxs))[:MAX_LINKS]
             elif answer:
-                # 답은 받았는데 고른 게 없다 = 질문에 맞는 기사가 없다는 뜻이다.
+                # 답은 있는데 고른 게 없음 = 맞는 기사 없음
                 nothing_fits = True
                 picked = picked[:2]
 
@@ -178,7 +161,7 @@ def render(question: str, hits: list[dict], picked: list[int], answer: str,
     if answer:
         parts += [e(answer), ""]
     else:
-        # 모델을 못 쓴 경우. 왜 답 문장이 없는지 알려 주는 게 낫다.
+        # 모델 못 쓴 경우. 답 문장 없는 이유 표시
         parts += ["<i>검색 결과만 보여드립니다 (요약 한도 소진)</i>", ""]
 
     parts.append("🤔 <b>혹시 이건가요</b>" if nothing_fits
@@ -195,15 +178,15 @@ def render(question: str, hits: list[dict], picked: list[int], answer: str,
     return "\n".join(parts)
 
 
-# ── 텔레그램 수신 ─────────────────────────────────────────────
+# ---- 텔레그램 수신 ----
 
 def thread_id() -> int | None:
-    """'자료검색' 토픽의 thread id. topics.json 에 없으면 None."""
+    """자료검색 토픽 thread id. topics.json 에 없으면 None."""
     import topics
     return topics.load().get(TOPIC_NAME)
 
 
-# 멤버 확인 결과 캐시. {user_id: (확인시각, 멤버인가)}
+# 멤버 확인 캐시 {user_id: (확인시각, 멤버여부)}
 _member_cache: dict[int, tuple[float, bool]] = {}
 MEMBER_TTL = 3600.0
 
@@ -211,11 +194,11 @@ OK_STATUS = {"creator", "administrator", "member", "restricted"}
 
 
 async def _is_member(client: httpx.AsyncClient, user_id: int) -> bool:
-    """이 사람이 뉴스 그룹의 멤버인가. 1:1 대화를 아무에게나 열어 주지 않기 위한 것."""
+    """뉴스 그룹 멤버 여부 확인 (외부인 1:1 차단용)."""
     hit = _member_cache.get(user_id)
     if hit and time.time() - hit[0] < MEMBER_TTL:
         return hit[1]
-    # 검색 봇은 그룹에 없을 수 있으므로 **발행 봇** 토큰으로 묻는다.
+    # 검색 봇은 그룹에 없을 수 있어서 발행 봇 토큰으로 조회
     url = _api("getChatMember", settings.telegram_bot_token)
     try:
         r = await client.get(url, params={"chat_id": settings.telegram_channel_id,
@@ -229,7 +212,7 @@ async def _is_member(client: httpx.AsyncClient, user_id: int) -> bool:
 
 
 def guide_line() -> str:
-    """사람에게 '어디로 물어보라'고 알려줄 한 줄."""
+    """질문 위치 안내 문구."""
     name = settings.assistant_bot_username.lstrip("@")
     return (f"👉 @{name} 대화창을 열고 물어보세요 (처음 한 번 '시작')"
             if name else "저와의 대화창을 열고 같은 질문을 보내 주세요.")
@@ -238,7 +221,7 @@ def guide_line() -> str:
 async def _send(client: httpx.AsyncClient, chat_id, text: str,
                 thread_id: int | None = None, reply_to: int | None = None,
                 token: str | None = None):
-    """임의의 대화로 보낸다. publisher.send_raw 는 뉴스 그룹 전용이라 따로 둔다."""
+    """임의 대화로 전송. publisher.send_raw 는 뉴스 그룹 전용이라 별도 구현."""
     payload = {"chat_id": chat_id, "text": text, "parse_mode": "HTML",
                "link_preview_options": {"is_disabled": True}}
     if thread_id:
@@ -271,10 +254,12 @@ async def _get_updates(client: httpx.AsyncClient, offset: int) -> list[dict]:
 
 
 def _classify(msg: dict, tid: int | None) -> tuple[str, str] | None:
-    """(어디서 온 질문인가, 질문) 또는 None.
+    """메시지 출처 분류.
 
-    "dm"    1:1 대화 — 여기서만 실제로 답한다.
-    "group" 자료검색 탭 — 답하지 않고 1:1 로 안내만 한다(내용이 모두에게 보인다).
+    Returns:
+        (출처, 질문) 또는 None.
+        "dm": 1:1 대화. 여기서만 답함
+        "group": 자료검색 탭. 내용이 다 보여서 1:1 안내만 함
     """
     chat = msg.get("chat") or {}
     if (msg.get("from") or {}).get("is_bot"):
@@ -296,17 +281,14 @@ def _classify(msg: dict, tid: int | None) -> tuple[str, str] | None:
 
 async def run(client: httpx.AsyncClient, store, seconds: int = 240,
               dry_run: bool = False) -> None:
-    """질문을 받아 답한다. `seconds` 동안만 돌고 끝낸다.
+    """seconds 동안 질문 받아서 답변.
 
-    발행 루프(bot.yml)가 전체 스윕 사이에 이걸 불러 주므로, 한 번에 길게 돌지
-    않고 짧게 여러 번 도는 편이 응답이 빠르다.
-
-    **답은 1:1 대화로만 나간다.** 그룹 탭에 쓴 질문에는 안내만 보낸다 —
-    거기서 답하면 누가 무엇을 찾아봤는지 모두에게 보인다(모듈 설명 참고).
+    발행 루프(bot.yml)가 스윕 사이사이 호출함. 길게 한 번보다 짧게 여러 번이 응답 빠름.
+    답은 1:1 로만 보냄. 그룹 탭 질문엔 안내만 (모듈 docstring 참고).
     """
     tid = thread_id()
-    # 수신 위치는 **봇별로** 기억한다. 봇을 바꾸면 update_id 체계가 달라
-    # 이전 봇의 offset 을 쓰면 새 질문을 통째로 건너뛴다.
+    # NOTE: offset 은 봇별로 저장. 봇 바꾸면 update_id 체계가 달라서
+    #   이전 봇 offset 쓰면 새 질문을 통째로 건너뜀
     okey = f"answer_offset:{_bot_id(_bot_token())}"
     offset = int(store.kv_get(okey, "0") or 0)
     deadline = time.monotonic() + seconds
@@ -327,7 +309,7 @@ async def run(client: httpx.AsyncClient, store, seconds: int = 240,
             user = (msg.get("from") or {}).get("id")
 
             if where == "group":
-                # 답을 여기 쓰면 모두에게 보인다. 안내만 하고 끝낸다.
+                # 여기 답하면 다 보이니까 안내만
                 nudged += 1
                 if not dry_run:
                     await _send(client, msg["chat"]["id"],
@@ -338,7 +320,7 @@ async def run(client: httpx.AsyncClient, store, seconds: int = 240,
                                 token=settings.telegram_bot_token)
                 continue
 
-            # ── 1:1 ──
+            # ---- 1:1 ----
             if not await _is_member(client, user):
                 print(f"[자료검색] 그룹 멤버가 아니라 거절: {user}")
                 if not dry_run:
@@ -354,8 +336,8 @@ async def run(client: httpx.AsyncClient, store, seconds: int = 240,
                 await _send(client, msg["chat"]["id"], text,
                             reply_to=msg.get("message_id"))
             answered += 1
-        # offset 은 **답한 뒤** 저장한다. 중간에 죽으면 같은 질문을 다시 받는다 —
-        # 답을 빼먹는 것보다 두 번 답하는 쪽이 낫다.
+        # NOTE: offset 은 답한 뒤 저장. 중간에 죽으면 같은 질문 다시 받음
+        #   (누락보다 중복 답변이 나음)
         store.kv_set(okey, str(offset))
 
     if answered or nudged:
@@ -364,12 +346,12 @@ async def run(client: httpx.AsyncClient, store, seconds: int = 240,
 
 
 async def ask_once(store, question: str) -> None:
-    """콘솔에서 한 건만 시험한다. 텔레그램을 거치지 않는다."""
+    """콘솔 테스트용 단건 질의 (텔레그램 안 거침)."""
     print(await compose(store, question))
 
 
 def main() -> None:                      # pragma: no cover
-    """`python assistant.py "질문"` 으로도 쓸 수 있게 둔다."""
+    """python assistant.py "질문" 으로 실행."""
     import sys
     from store import Store
     q = " ".join(sys.argv[1:])

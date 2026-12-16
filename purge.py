@@ -1,7 +1,7 @@
-"""이미 발행된 글 중 크립토/블록체인과 무관한 것을 걸러 삭제한다.
+"""발행된 글 중 크립토와 무관한 글 삭제.
 
-분류 기준이 느슨하던 시절에 발행된 일반 뉴스(반도체·정치·잡담 등)가 탭에 남아 있다.
-헤드라인과 요약문만으로 한 번에 판정해 지운다.
+분류 기준이 느슨할 때 올라간 일반 뉴스(반도체, 정치 등) 정리용.
+헤드라인 + 요약문으로 판정함.
 
     python main.py --purge --dry-run     # 뭐가 지워질지만 확인
     python main.py --purge               # 실제 삭제
@@ -17,7 +17,7 @@ BATCH = 25
 
 
 async def judge(rows: list) -> dict[int, bool]:
-    """{행 인덱스: 크립토 관련 여부}. 판정 못 한 건 True(보존)로 둔다."""
+    """{행 인덱스: 크립토 관련 여부} 반환. 판정 실패 건은 True(보존)."""
     out: dict[int, bool] = {}
     for base in range(0, len(rows), BATCH):
         chunk = rows[base:base + BATCH]
@@ -64,13 +64,13 @@ async def run(client, store, only: str | None = None, dry_run: bool = False) -> 
     gone = 0
     for r in drop:
         ok = False
-        # 미러(다른 탭에 올린 사본)도 함께 지운다. 안 지우면 한쪽 탭에만 남는다.
+        # 미러 사본도 같이 삭제 (안 하면 다른 탭에 남음)
         for mid in [r["message_id"], *r.get("extra_ids", []), *r.get("mirror_ids", [])]:
             if await publisher.delete(client, mid):
                 ok = True
             await asyncio.sleep(0.3)
         if ok:
-            # 이력에서 지우면 다음 수집 때 다시 올라오므로, seen 은 남기고 발행기록만 뺀다.
+            # NOTE: seen 까지 지우면 다음 수집 때 다시 올라옴. 발행기록만 삭제
             store.drop_published(r["key"])
             gone += 1
 

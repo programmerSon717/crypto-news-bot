@@ -1,13 +1,13 @@
-"""이미 발행된 글을 다시 분류해 올바른 탭으로 옮긴다.
+"""발행된 글 재분류 후 맞는 탭으로 이동.
 
-카테고리를 새로 추가하면 그 전에 발행된 글들은 옛 분류(대개 '이슈')에 남는다.
-텔레그램은 메시지를 다른 토픽으로 **옮기는 API가 없으므로**, 지우고 다시 올린다.
+카테고리 추가 전에 올라간 글은 옛 분류(대개 이슈)에 남아 있음.
+텔레그램은 토픽 간 메시지 이동 API가 없어서 지우고 다시 올린다.
 
     python main.py --reroute --dry-run   # 어떻게 옮겨질지만 확인
     python main.py --reroute             # 실제 이동
 
-발행 원문(text)이 저장돼 있으면 그대로 다시 올려 내용이 그대로 보존된다.
-저장 이전에 발행된 글은 원문이 없어 옮길 수 없다 — 무엇이 남았는지 출력한다.
+발행 원문(text)이 저장된 글은 그대로 재발행.
+원문 저장 이전 글은 옮길 수 없으므로 남은 목록을 출력함.
 """
 import asyncio
 
@@ -20,11 +20,11 @@ from prompts import build_reroute_prompt, REROUTE_SYSTEM_PROMPT
 from summarizer import generate_json
 
 
-BATCH = 25   # 한 번에 판정시킬 건수. 너무 크면 뒷부분을 빠뜨린다.
+BATCH = 25   # 한 번에 판정할 건수 (크면 뒷부분 누락됨)
 
 
 async def classify_all(rows: list) -> dict[int, str]:
-    """전체를 묶어서 판정한다. {행 인덱스: 카테고리}"""
+    """배치 단위로 판정. {행 인덱스: 카테고리} 반환."""
     out: dict[int, str] = {}
     for base in range(0, len(rows), BATCH):
         chunk = rows[base:base + BATCH]
@@ -48,7 +48,7 @@ async def classify_all(rows: list) -> dict[int, str]:
 
 async def run(client: httpx.AsyncClient, store, dry_run: bool = False,
               only: set[str] | None = None) -> None:
-    """only 가 주어지면 그 카테고리로 옮겨지는 건만 처리한다."""
+    """only 지정 시 해당 카테고리로 가는 건만 처리."""
     rows = store.all_published()
     print(f"[reroute] 발행 이력 {len(rows)}건 검토")
 
@@ -63,7 +63,7 @@ async def run(client: httpx.AsyncClient, store, dry_run: bool = False,
         if not new_cat or new_cat == row["category"]:
             unchanged += 1
             continue
-        # 모델 판정에도 국가 보정을 적용한다(프롬프트만으로는 나라를 틀린다)
+        # NOTE: 프롬프트만으론 국가를 자주 틀려서 country 보정 적용
         fixed, why = country.enforce(new_cat, {"headline": row["headline"],
                                                "lede": row["lede"], "bullets": []})
         if why:
@@ -83,8 +83,7 @@ async def run(client: httpx.AsyncClient, store, dry_run: bool = False,
             continue
 
         if not row["text"]:
-            # 원문 저장 이전에 발행된 글. 지우고 발행 이력에서 빼두면
-            # 다음 수집 때 원본에서 다시 만들어져 새 분류로 올라간다.
+            # 원문 저장 이전 글. 삭제 + 이력 제거하면 다음 수집 때 새 분류로 재생성됨
             if await publisher.delete(client, row["message_id"]):
                 store.forget(row["key"])
                 regen.append(row["headline"][:45])

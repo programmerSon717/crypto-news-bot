@@ -1,10 +1,10 @@
-"""Google Gemini(무료 티어)로 뉴스를 채널 포맷 JSON으로 변환.
+"""Gemini(무료 티어)로 뉴스를 채널 포맷 JSON으로 변환.
 
 기존 Claude 버전과 인터페이스 동일: summarize(item) -> dict | None.
-Gemini SDK는 동기라 asyncio.to_thread 로 감싸 async 인터페이스를 유지한다.
+Gemini SDK가 동기라 asyncio.to_thread 로 감싸서 async 유지.
 
-무료 티어는 503(과부하)이 잦으므로 지수 백오프 재시도 + 대체 모델 폴백을 둔다.
-모델이 JSON 앞뒤에 설명을 붙이는 경우가 있어 본문에서 JSON 객체만 추출한다.
+무료 티어는 503(과부하)이 잦아서 백오프 재시도 + 대체 모델 폴백.
+모델이 JSON 앞뒤에 설명을 붙이는 경우가 있어서 JSON 객체만 추출함.
 """
 import asyncio
 import json
@@ -27,38 +27,36 @@ from prompts import (
     build_user_prompt,
 )
 
-# 타임아웃을 주지 않으면 응답이 끊겨도 영원히 대기한다.
-# 실제로 백필이 이 상태로 7시간 멈춰 있었다. (단위: ms)
+# NOTE: 타임아웃 없으면 응답 끊겨도 무한 대기. 백필이 이걸로 7시간 멈췄었음 (단위: ms)
 client = genai.Client(
     api_key=settings.gemini_api_key,
     http_options=types.HttpOptions(timeout=90_000),
 )
 
-# 자료검색 탭 전용 클라이언트. 키를 따로 주지 않았으면 위 클라이언트를 그대로 쓴다
-# (그 경우 검색 답변이 발행 몫 한도를 깎는다 — config 주석 참고).
+# 자료검색 탭 전용 클라이언트. 별도 키 없으면 위 client 재사용
+# (이 경우 검색이 발행 한도를 같이 씀, config 주석 참고)
 search_client = genai.Client(
     api_key=settings.gemini_search_api_key,
     http_options=types.HttpOptions(timeout=90_000),
 ) if settings.gemini_search_api_key else client
 
-# 라이브러리 단 타임아웃이 안 먹는 경우를 대비한 상한(초).
+# 라이브러리 타임아웃이 안 먹을 때 대비한 상한(초)
 CALL_TIMEOUT = 120
 
-# 분당 한도는 **모델별**이다. 실측(2026-08-29):
+# 분당 한도는 모델별 (2026-08-29 확인):
 #   quotaId = GenerateRequestsPerMinutePerProjectPerModel-FreeTier, quotaValue = 15
-# 그래서 스로틀도 모델별로 건다. 예전에는 전역 하나였는데, 모델이 7개로 늘어난 뒤로는
-# 그게 병목이 됐다 — 모델이 몇 개든 분당 12건에 묶여 대기 물량이 안 빠졌다.
-RATE_LIMIT_RPM = 12          # 모델당. 실제 한도 15 에서 여유를 뒀다
+# NOTE: 예전엔 스로틀이 전역 하나라 모델 7개로 늘린 뒤 병목이 됨
+# (모델 수 상관없이 분당 12건에 묶임). 그래서 모델별로 검.
+RATE_LIMIT_RPM = 12          # 모델당. 실제 한도 15 에서 여유 둠
 _MIN_GAP = 60.0 / RATE_LIMIT_RPM
 _gate = asyncio.Lock()
 _last_call: dict[str, float] = {}
 
 
 async def _throttle(model: str, kind: str = "기타"):
-    """그 **모델의** 직전 호출과 간격을 벌린다.
+    """모델별 직전 호출과 간격 유지.
 
-    실제 API 호출 직전에 반드시 한 번 불리는 유일한 지점이라, 호출 수 집계도
-    여기서 한다(`_count`). 세는 곳을 한 곳으로 모아야 빠뜨리지 않는다.
+    API 호출 직전에 항상 거치는 유일한 지점이라 호출 수 집계(_count)도 여기서 함.
     """
     _count(model, kind)
     async with _gate:
@@ -69,16 +67,14 @@ async def _throttle(model: str, kind: str = "기타"):
         _last_call[model] = asyncio.get_running_loop().time()
 
 
-# 매번 같은 모델부터 시작하면 그 모델만 한도를 다 쓰고 나머지는 논다.
-# 호출마다 시작 지점을 옮겨 부하를 고르게 편다.
+# 라운드로빈 인덱스. 매번 같은 모델부터 쓰면 그 모델만 한도 소진되므로 시작점을 돌림
 _rr = 0
 
 
-# 모델별 하루 한도(2026-10-01 실측 — 429 응답의 quotaValue).
-# 여기 없는 모델은 큰 쪽으로 가정한다(새 모델이 들어와도 보수적으로 먼저 쓴다).
-#
-# **gemini-flash-lite-latest 는 gemini-3.5-flash-lite 의 별칭이라 같은 통을 쓴다.**
-# 모델 이름이 7개지만 실제 한도 통은 6개다.
+# 모델별 하루 한도 (2026-10-01, 429 응답의 quotaValue 기준)
+# 여기 없는 모델은 큰 쪽으로 가정 (새 모델 들어오면 먼저 써봄)
+# NOTE: gemini-flash-lite-latest 는 gemini-3.5-flash-lite 별칭이라 한도 통 공유.
+# 모델 이름은 7개지만 실제 한도 통은 6개
 MODEL_DAILY_LIMIT = {
     "gemini-3.1-flash-lite": 500,
     "gemini-3.5-flash-lite": 500,
@@ -88,20 +84,16 @@ MODEL_DAILY_LIMIT = {
     "gemini-3.5-flash": 20,
     "gemini-3-flash-preview": 20,
 }
-# 이 선 아래면 '예비'로 둔다. 큰 모델이 전부 막혔을 때만 쓴다.
+# 이 값 이하면 예비 모델. 큰 모델 다 막혔을 때만 사용
 SMALL_LIMIT = 100
 
 
 def _rotate(models: list[str]) -> list[str]:
-    """쓸 순서를 정한다. **한도가 큰 모델을 먼저 쓰고 작은 것은 예비로 남긴다.**
+    """모델 사용 순서 결정. 한도 큰 모델 먼저, 작은 모델은 예비.
 
-    예전에는 전부 균등하게 돌려써서, 하루 20회짜리 모델 4개가 초반 100여 회
-    만에 소진됐다(실측 2026-10-01 16시~17시: 3.5-flash 19/20, 3.6-flash 18/20
-    인데 flash-lite 두 통은 950회가 남아 있었다). 작은 통을 일찍 비우면
-    큰 통이 분당 한도에 걸렸을 때 받아 줄 예비가 없다.
-
-    같은 등급 안에서는 돌려쓴다 — 분당 한도(RATE_LIMIT_RPM)가 모델별이라
-    한 모델에 몰면 처리량이 그만큼 떨어진다.
+    NOTE: 예전엔 균등하게 돌려써서 하루 20회짜리 4개가 초반 100여 회 만에 소진됨
+    (2026-10-01 16~17시: 3.5-flash 19/20, 3.6-flash 18/20, flash-lite 두 통은 950회 남음).
+    같은 등급 안에서는 라운드로빈 (분당 한도가 모델별이라서).
     """
     global _rr
     if len(models) < 2:
@@ -117,27 +109,18 @@ def _rotate(models: list[str]) -> list[str]:
     return big + small
 
 
-# 한도에 걸린 모델과 **다시 시도해도 되는 시각**.
-#
-# 예전에는 집합(set)이라 한 번 걸리면 프로세스가 끝날 때까지 영영 제외했다.
-# 실행이 2~8분이던 시절엔 맞았지만, 5시간 30분짜리 루프로 바뀐 뒤로는
-# 새벽 한 번의 오류로 아침 내내 요약이 멈춘다(실측: 08:07 이후 3시간 발행 0).
-#
-# 게다가 구글이 주는 오류는 quotaId 가 PerDay 인데도 retryDelay 가 26초다.
-# 즉 '오늘 끝'이 아니라 '잠시 뒤 다시'인 경우가 있다. 그래서 영구 배제 대신
-# 일정 시간 쉬었다가 다시 써본다.
+# 한도 걸린 모델 -> 재시도 가능 시각
+# NOTE: 예전엔 set 이라 한 번 걸리면 프로세스 끝날 때까지 제외됐음.
+# 5시간 30분 루프로 바뀐 뒤 새벽 오류 한 번에 아침 내내 멈춤 (08:07 이후 3시간 발행 0).
+# 구글 오류가 quotaId 는 PerDay 인데 retryDelay 26초인 경우도 있어서 쿨다운 방식으로 바꿈
 COOLDOWN_SEC = int(os.getenv("MODEL_COOLDOWN_SEC", "900"))   # 15분
 _exhausted: dict[str, float] = {}
 
 
-# ── 실제 API 호출 수 세기 ────────────────────────────────────
-#
-# **추정으로는 두 번 틀렸다.** 요약 호출만 세면 하루 764회인데 한도 합계는
-# 1,080회다. 그런데 실제로는 6개 통이 전부 소진된다 — 240회 넘게 어딘가에서
-# 더 나간다는 뜻이다. 긴급 레인(5분마다), 재번역(translate_terms), 재시도,
-# 비전 호출 중 무엇이 얼마인지 **세어 보지 않고는 알 수 없다.**
-#
-# 그래서 호출 직전마다 (모델, 종류)로 1씩 올린다. main 이 폴링 끝에 DB로 옮긴다.
+# ---- API 호출 수 집계 ----
+# NOTE: 요약 호출만 세면 하루 764회, 한도 합계 1,080회인데 실제로는 6개 통 다 소진됨.
+# 긴급 레인(5분마다), translate_terms, 재시도, 비전 중 어디서 240회+ 더 나가는지 확인용.
+# 호출 직전마다 (모델, 종류)별 +1, main 이 폴링 끝에 DB로 옮김
 _calls: dict[str, int] = {}
 
 
@@ -147,7 +130,7 @@ def _count(model: str, kind: str) -> None:
 
 
 def drain_calls() -> dict[str, int]:
-    """모아둔 호출 수를 넘기고 비운다."""
+    """누적 호출 수 반환 후 초기화."""
     global _calls
     out, _calls = _calls, {}
     return out
@@ -158,30 +141,25 @@ def _rest(model: str, seconds: float | None = None):
 
 
 def _is_quota_exhausted(msg: str) -> bool:
-    """분당 초과(잠시 후 회복)와 한도 소진(그날은 끝)을 구분한다.
+    """분당 초과(잠시 후 회복)와 일일 한도 소진 구분.
 
-    분당 한도 메시지에도 'PerMinutePerProject...' 처럼 Per 가 들어가므로
-    PerDay 를 정확히 집어야 한다. 잘못 판정하면 살아 있는 모델을 배제해버린다.
+    NOTE: 분당 메시지에도 'PerMinutePerProject...' 처럼 Per 가 들어가서 PerDay 로 정확히 판별.
+    잘못 판정하면 멀쩡한 모델이 빠짐.
     """
     if "RESOURCE_EXHAUSTED" not in msg:
         return False
     return "PerDay" in msg and "PerMinute" not in msg
 
 
-# 이름은 다르지만 **같은 한도 통**을 쓰는 모델. 별칭 → 실제 모델.
-# 둘 다 후보에 두면 코드가 서로 다른 모델로 알고 분당 스로틀을 따로 걸어,
-# 실제보다 처리량을 부풀려 잡는다(그러면 분당 한도 429 를 더 받는다).
+# 같은 한도 통 쓰는 별칭: 별칭 -> 실제 모델
+# NOTE: 둘 다 후보에 두면 스로틀이 따로 걸려서 분당 429 가 더 남
 MODEL_ALIAS = {
     "gemini-flash-lite-latest": "gemini-3.5-flash-lite",
 }
 
 
 def _candidates() -> list[str]:
-    """시도할 모델 목록.
-
-    주 모델이 폴백 목록에도 있으면 중복 호출이 되므로 정리하고,
-    **같은 한도 통을 쓰는 별칭도 하나로 묶는다**(MODEL_ALIAS).
-    """
+    """시도할 모델 목록. 중복 제거 + 별칭은 실제 모델로 묶음(MODEL_ALIAS)."""
     out: list[str] = []
     seen: set[str] = set()
     for m in [settings.gemini_model, *FALLBACK_MODELS]:
@@ -194,38 +172,33 @@ def _candidates() -> list[str]:
 
 
 def _usable(models: list[str]) -> list[str]:
-    """아직 쓸 수 있는 모델만. 쉬는 시간이 끝난 모델은 다시 포함된다.
+    """현재 사용 가능한 모델만 반환. 쿨다운 끝난 모델은 다시 포함.
 
-    예전에는 전부 소진일 때 목록을 그대로 돌려줘 '어쩔 수 없이 다시 시도'했는데,
-    그러면 건마다 모델 수만큼 429 를 받아낸다. _throttle() 이 전역이라 호출 하나당
-    5초가 붙어, 소진된 날에는 100여 건 처리에 40분이 걸려 job 타임아웃에 잘렸다.
-    살아 있는 모델이 없으면 그냥 포기하는 게 맞다.
+    NOTE: 예전엔 전부 소진이어도 목록 그대로 돌려서 건마다 429 를 모델 수만큼 받음.
+    (당시 _throttle 전역이라 호출당 5초, 100여 건에 40분 걸려 job 타임아웃)
+    쓸 모델 없으면 그냥 포기.
     """
     now = time.monotonic()
     return [m for m in models if _exhausted.get(m, 0) <= now]
 
 
 def all_exhausted() -> bool:
-    """이번 실행에서 쓸 수 있는 모델이 하나도 안 남았는가.
+    """쓸 수 있는 모델이 하나도 없으면 True.
 
-    호출하는 쪽이 남은 항목을 '요약 실패'가 아니라 '손대지 않음'으로 처리해
-    다음 실행에 넘길 수 있게 하려고 공개해 둔다.
+    호출부에서 남은 항목을 요약 실패 대신 미처리로 두고 다음 실행에 넘기는 용도.
     """
     return not _usable(_candidates())
 
 
-# 하루 한도(PerDay)에 걸렸을 때 쉬는 시간.
-#
-# 예전에는 응답의 retryDelay 를 그대로 썼는데(최대 90초), **하루 한도는 90초 뒤에
-# 풀리지 않는다.** 다음 리셋(태평양 자정 = KST 16시)까지 가야 풀린다. 그래서 소진된
-# 뒤에도 6개 모델을 90초마다 계속 두드렸다. 거부된 요청이라 한도를 더 먹지는
-# 않지만, all_exhausted() 가 계속 False 를 돌려줘 **봇이 '다음 실행으로 미루기'를
-# 못 하고 헛돌았다**(주석 118~120 의 '40분 걸려 타임아웃' 이 이 증상이다).
+# 하루 한도(PerDay) 걸렸을 때 쿨다운
+# NOTE: 예전엔 retryDelay(최대 90초)를 그대로 썼는데 일일 한도는 리셋(태평양 자정 = KST 16시)
+# 전엔 안 풀림. all_exhausted() 가 계속 False 라 다음 실행으로 못 넘기고 헛돌았음
+# (_usable() docstring 의 '40분 걸려 타임아웃' 이 이 증상)
 DAILY_COOLDOWN_SEC = int(os.getenv("MODEL_DAILY_COOLDOWN_SEC", "3600"))
 
 
 def _retry_after(msg: str) -> float:
-    """429 응답에 담긴 대기 시간을 뽑아낸다. 없으면 기본값."""
+    """429 응답에서 대기 시간 추출. 없으면 기본값."""
     m = re.search(r"retry in ([0-9.]+)s", msg) or re.search(r"'retryDelay': '(\d+)s'", msg)
     if m:
         try:
@@ -234,26 +207,25 @@ def _retry_after(msg: str) -> float:
             pass
     return 20.0
 
-# 기본 모델이 소진·과부하일 때 순서대로 시도할 대체 모델.
-#
-# **한도는 모델마다 따로 매겨진다.** 그래서 모델을 늘리면 하루 처리량이 그만큼 는다.
-# 2026-08-29 실측 — 무료 티어 일일 한도(429 응답의 quotaValue):
-#   gemini-3.1-flash-lite   500건/일   ← 주 모델
+# 기본 모델 소진/과부하 시 순서대로 시도할 대체 모델
+# 한도가 모델별이라 모델 늘리면 하루 처리량도 늘어남.
+# 무료 티어 일일 한도 (2026-08-29, 429 응답의 quotaValue):
+#   gemini-3.1-flash-lite   500건/일  (주 모델)
 #   gemini-flash-latest      20건/일
 #   나머지 flash 계열         20건/일
 #
-# 아래 셋은 안 쓰던 모델이다. 같은 기사로 실제 요약을 시켜 품질을 비교해 골랐다
-# (한국어·JSON 형식·수치 보존·인명 보존·코멘트 문장력 전부 확인).
-#   gemini-3.6-flash          가장 최신 full flash. 문장이 매끄럽고 맥락 파악이 정확
-#   gemini-flash-lite-latest  최신 lite 별칭. 3.1-flash-lite 와 한도 통이 분리돼 있다(실측)
-#   gemini-3.5-flash-lite     안정적. 형식 준수 완벽
+# 아래 3개는 같은 기사로 요약 품질 비교 후 추가
+# (한국어, JSON 형식, 수치/인명 보존, 코멘트 문장 확인)
+#   gemini-3.6-flash          최신 full flash. 문장 자연스럽고 맥락 파악 정확
+#   gemini-flash-lite-latest  최신 lite 별칭. 3.1-flash-lite 와 한도 통 분리됨
+#   gemini-3.5-flash-lite     안정적, 형식 준수 좋음
 #
-# 넣지 않은 것:
-#   gemini-3.1-flash-lite-preview — 주 모델과 한도 통을 공유한다(같이 소진됨)
-#   gemma-4-*                     — Gemini 계열이 아니고 형제 모델이 빈 응답을 준 적이 있다
-#   gemini-2.5-*                  — 퇴역(generateContent 불가)
+# 제외:
+#   gemini-3.1-flash-lite-preview  주 모델과 한도 통 공유 (같이 소진)
+#   gemma-4-*                      Gemini 계열 아님, 형제 모델이 빈 응답 준 적 있음
+#   gemini-2.5-*                   퇴역 (generateContent 불가)
 #
-# 순서는 **품질 순**이다. 앞에서부터 쓰다가 한도에 걸리면 다음으로 넘어간다.
+# 순서는 품질 순. 앞에서부터 쓰다 한도 걸리면 다음 모델로
 FALLBACK_MODELS = ["gemini-3.1-flash-lite", "gemini-3.6-flash",
                    "gemini-flash-lite-latest", "gemini-3.5-flash-lite",
                    "gemini-3.7-flash", "gemini-3.5-flash", "gemini-3-flash-preview"]
@@ -265,8 +237,8 @@ _config = types.GenerateContentConfig(
     max_output_tokens=1500,
 )
 
-# 트위터 캡처용. 배경·영향·지켜볼 포인트까지 쓰므로 출력 토큰을 넉넉히 준다.
-# 사실 왜곡을 줄이려 temperature 를 낮춘다.
+# 트위터 캡처용. 배경/영향/지켜볼 포인트까지 써서 출력 토큰 넉넉하게
+# 사실 왜곡 줄이려고 temperature 낮춤
 _insight_config = types.GenerateContentConfig(
     system_instruction=INSIGHT_SYSTEM_PROMPT,
     response_mime_type="application/json",
@@ -276,10 +248,9 @@ _insight_config = types.GenerateContentConfig(
 
 
 def _retryable(err: Exception, msg: str) -> bool:
-    """같은 모델로 다시 시도해볼 만한 오류인가.
+    """같은 모델로 재시도할 오류인지 판별.
 
-    타임아웃은 응답이 늦은 것뿐이라 재시도 대상이다. 이걸 빠뜨리면
-    한 번 느려졌을 때 곧장 대체 모델로 넘어가버린다.
+    NOTE: 타임아웃도 재시도 대상. 빼면 한 번 느려졌을 때 바로 다른 모델로 넘어감.
     """
     if isinstance(err, (TimeoutError, asyncio.TimeoutError)):
         return True
@@ -288,7 +259,7 @@ def _retryable(err: Exception, msg: str) -> bool:
 
 
 def _extract_json(text: str) -> dict:
-    """모델이 앞뒤에 설명을 붙여도 JSON 객체만 뽑아 파싱한다."""
+    """응답에서 JSON 객체만 뽑아서 파싱."""
     text = text.replace("```json", "").replace("```", "").strip()
     try:
         return json.loads(text)
@@ -321,12 +292,12 @@ def _generate_vision_sync(model: str, user_prompt: str, image: bytes | None,
 async def generate_json(system_prompt: str, user_prompt: str,
                         max_tokens: int = 2000, *,
                         use_search_key: bool = False) -> dict | None:
-    """임의의 시스템 프롬프트로 JSON 응답을 받는다(다이제스트 등 범용).
+    """임의 시스템 프롬프트로 JSON 응답 받기 (다이제스트 등 범용).
 
-    요약·분류 경로와 동일하게 503/429 재시도 + 대체 모델 폴백을 적용한다.
+    요약 경로와 동일하게 503/429 재시도 + 대체 모델 폴백.
 
-    `use_search_key=True` 면 자료검색 전용 키를 쓴다. 키가 설정돼 있지 않으면
-    발행과 같은 클라이언트로 떨어진다(동작은 같고 한도를 공유한다).
+    Args:
+        use_search_key: True 면 자료검색 전용 키 사용. 키 없으면 발행용 client (한도 공유).
     """
     api = search_client if use_search_key else client
     config = types.GenerateContentConfig(
@@ -344,7 +315,7 @@ async def generate_json(system_prompt: str, user_prompt: str,
 
     models = _rotate(_usable(_candidates()))
     if not models:
-        return None                      # 오늘 쓸 수 있는 모델 없음 — 헛호출하지 않는다
+        return None                      # 오늘 쓸 모델 없음, 헛호출 방지
     last_err = None
     for model in models:
         for attempt in range(3):
@@ -357,7 +328,7 @@ async def generate_json(system_prompt: str, user_prompt: str,
                 last_err = e
                 msg = str(e)
                 if _is_quota_exhausted(msg):
-                    # 한도에 걸렸다. 응답이 알려준 재시도 시각이 있으면 그만큼만 쉰다.
+                    # 한도 걸림. 쿨다운 걸고 다음 모델로
                     if _exhausted.get(model, 0) <= time.monotonic():
                         wait = DAILY_COOLDOWN_SEC
                         _rest(model, wait)
@@ -379,11 +350,10 @@ async def generate_json(system_prompt: str, user_prompt: str,
 
 
 async def translate_terms(tokens: list[str]) -> dict[str, str] | None:
-    """한국어로 안 옮겨진 조각들만 받아 한국어 표기를 돌려준다.
+    """한국어로 안 바뀐 조각들의 한국어 표기 반환.
 
-    None 은 **물어보지도 못했다**는 뜻이다(한도 소진·호출 실패). 빈 dict 는
-    물어봤는데 고칠 것이 없다는 뜻이라 호출하는 쪽이 둘을 구분해야 한다.
-    조각만 주고받으므로 토큰이 거의 들지 않는다 — 호출 수만 1 늘어난다.
+    Returns:
+        None 이면 호출 자체 실패(한도 소진 등), 빈 dict 면 고칠 게 없음. 호출부에서 구분할 것.
     """
     if not tokens:
         return {}
@@ -398,17 +368,17 @@ async def translate_terms(tokens: list[str]) -> dict[str, str] | None:
 
 
 async def summarize_insight(item: NewsItem, posted_at: str) -> dict | None:
-    """퍼온 글을 분석 인사이트 JSON으로 만든다.
+    """퍼온 글을 인사이트 JSON으로 변환.
 
-    이미지가 있으면 비전으로 캡처를 읽고, 없으면 본문 텍스트만으로 처리한다.
-    **이미지가 없다고 일반 뉴스 경로로 흘려보내면 안 된다** — 그 경로는 출처를
-    '기사 원문 = 수집처 링크'로 표기해서, 퍼온 채널이 출처로 찍혀버린다.
+    이미지 있으면 비전으로 캡처 읽고, 없으면 본문 텍스트만 사용.
+    NOTE: 이미지 없어도 일반 뉴스 경로로 보내면 안 됨. 그쪽은 출처를 수집처 링크로
+    찍어서 퍼온 채널이 출처로 표시됨.
     """
     user_prompt = build_insight_prompt(item.body, item.url, posted_at,
                                        has_image=bool(item.image))
     models = _rotate(_usable(_candidates()))
     if not models:
-        return None                      # 오늘 쓸 수 있는 모델 없음 — 헛호출하지 않는다
+        return None                      # 오늘 쓸 모델 없음, 헛호출 방지
     last_err = None
 
     for model in models:
@@ -429,7 +399,7 @@ async def summarize_insight(item: NewsItem, posted_at: str) -> dict | None:
                 last_err = e
                 msg = str(e)
                 if _is_quota_exhausted(msg):
-                    # 한도에 걸렸다. 응답이 알려준 재시도 시각이 있으면 그만큼만 쉰다.
+                    # 한도 걸림. 쿨다운 걸고 다음 모델로
                     if _exhausted.get(model, 0) <= time.monotonic():
                         wait = DAILY_COOLDOWN_SEC
                         _rest(model, wait)
@@ -450,8 +420,8 @@ async def summarize_insight(item: NewsItem, posted_at: str) -> dict | None:
     return None
 
 
-# 심층 요약용. bullet 이 10~16개라 출력 토큰을 넉넉히 준다.
-# 사실 왜곡을 줄이려 temperature 를 낮춘다.
+# 심층 요약용. bullet 10~16개라 출력 토큰 넉넉하게
+# 사실 왜곡 줄이려고 temperature 낮춤
 _briefing_config = types.GenerateContentConfig(
     system_instruction=BRIEFING_SYSTEM_PROMPT,
     response_mime_type="application/json",
@@ -468,9 +438,9 @@ def _generate_briefing_sync(model: str, user_prompt: str) -> str:
 
 
 async def summarize_briefing(item: NewsItem) -> dict | None:
-    """FOMC·연준 연설처럼 최상위 정책 이벤트를 촘촘하게 요약한다.
+    """FOMC, 연준 연설 같은 최상위 정책 이벤트 심층 요약.
 
-    일반 경로(summarize)와 프롬프트·출력 길이만 다르고 나머지는 같다.
+    summarize() 와 프롬프트/출력 길이만 다름.
     """
     user_prompt = build_user_prompt(
         item.source, item.title, item.url, item.body, item.region_hint
@@ -495,10 +465,8 @@ async def summarize_briefing(item: NewsItem) -> dict | None:
                 last_err = e
                 msg = str(e)
                 if _is_quota_exhausted(msg):
-                    # _exhausted 는 dict 다. 예전 코드가 set 시절의 .add() 를
-                    # 그대로 두고 있어서 여기 오면 AttributeError 로 터졌다 —
-                    # 심층 요약(FOMC·연준 연설)이 한도에 걸리면 재시도도 못 하고
-                    # '요약 실패'로 버려졌다.
+                    # NOTE: _exhausted 는 dict. 예전에 set 시절 .add() 가 남아 있어서
+                    # 여기서 AttributeError 가 났고 심층 요약이 한도 걸리면 그냥 버려졌었음
                     if _exhausted.get(model, 0) <= time.monotonic():
                         wait = DAILY_COOLDOWN_SEC
                         _rest(model, wait)
@@ -519,17 +487,18 @@ async def summarize_briefing(item: NewsItem) -> dict | None:
 
 
 async def summarize(item: NewsItem, recent: list | None = None) -> dict | None:
-    """실패하거나 관련 없는 뉴스면 None 반환.
+    """뉴스 요약. 실패하거나 관련 없는 뉴스면 None.
 
-    recent 는 이미 발행한 글 목록이다. 요약 호출에 얹어 보내 모델이 중복 여부까지
-    함께 판정하게 한다 — 따로 물어보면 한도를 두 배로 쓴다.
+    Args:
+        recent: 이미 발행한 글 목록. 요약 호출에 같이 넣어서 중복 판정까지 한 번에 함
+            (따로 물어보면 한도 두 배).
     """
     user_prompt = build_user_prompt(
         item.source, item.title, item.url, item.body, item.region_hint, recent
     )
     models = _rotate(_usable(_candidates()))
     if not models:
-        return None                      # 오늘 쓸 수 있는 모델 없음 — 헛호출하지 않는다
+        return None                      # 오늘 쓸 모델 없음, 헛호출 방지
     last_err = None
 
     for model in models:
@@ -546,9 +515,9 @@ async def summarize(item: NewsItem, recent: list | None = None) -> dict | None:
             except Exception as e:
                 last_err = e
                 msg = str(e)
-                # 과부하/레이트리밋이면 잠시 쉬었다 재시도, 그 외 오류는 다음 모델로
+                # 과부하/레이트리밋이면 잠깐 쉬고 재시도, 나머지는 다음 모델로
                 if _is_quota_exhausted(msg):
-                    # 한도에 걸렸다. 응답이 알려준 재시도 시각이 있으면 그만큼만 쉰다.
+                    # 한도 걸림. 쿨다운 걸고 다음 모델로
                     if _exhausted.get(model, 0) <= time.monotonic():
                         wait = DAILY_COOLDOWN_SEC
                         _rest(model, wait)
@@ -563,7 +532,7 @@ async def summarize(item: NewsItem, recent: list | None = None) -> dict | None:
                         else 2 * (attempt + 1)
                     await asyncio.sleep(delay)
                     continue
-                break  # 파싱 실패 등 → 다음 모델 시도
+                break  # 파싱 실패 등은 다음 모델로
 
     print(f"[summarizer] 실패 ({item.title[:40]}): {last_err}")
     return None

@@ -1,19 +1,16 @@
-"""표시 문구.
+"""발행문 고정 표시 문구 모음.
 
-발행문에 들어가는 고정 문구를 한곳에 모아 둔 것이다. 영문판은 별도 리포
-(programmerSon717/crypto-news-bot-en)에 있고 코드를 공유하지 않는다.
+영문판은 별도 리포(programmerSon717/crypto-news-bot-en), 코드 공유 안 함.
 
-**한국어 값은 이 파일이 생기기 전 코드에 박혀 있던 문자열 그대로다.**
-한 글자라도 다르면 독자가 보는 글이 달라진다. tests/ko_snapshot.py 가 매번 대조한다.
+NOTE: 한국어 값은 이 파일 생기기 전 코드에 하드코딩돼 있던 문자열 그대로임.
+한 글자라도 바뀌면 발행문이 달라짐. tests/ko_snapshot.py 로 매번 대조.
 """
 import os
 
 LOCALE = os.getenv("LOCALE", "ko").lower()
 
-# 탭 표시 이름. 키(왼쪽)는 모델이 뱉는 분류값이라 언어와 무관하게 고정이다.
-# 영문판도 같은 키를 쓰고 보여주는 이름만 바꾼다 — 라우팅·분류 코드를 건드리지 않기 위해서.
-# 탭 표시 이름은 topics.py 에 박혀 있다. 여기는 비어 있다 —
-# 영문판이 별도 리포로 갈라져 나가면서 다른 언어의 이름표가 필요 없어졌다.
+# 탭 표시 이름. 키는 모델 분류값이라 언어 무관하게 고정 (라우팅 코드 안 건드리려고)
+# 실제 이름은 topics.py 에 있음. 영문판 분리 후 여기는 비워 둠
 TAB_NAMES: dict[str, dict[str, str]] = {}
 
 STRINGS = {
@@ -51,10 +48,10 @@ STRINGS = {
 
 
 def T(key: str) -> str:
-    """표시 문구 하나. 없는 키는 한국어로 되돌려 빈 화면이 나가지 않게 한다."""
+    """표시 문구 조회. 없는 키는 한국어로 fallback (빈 문구 방지)."""
     return STRINGS.get(LOCALE, STRINGS["ko"]).get(key) or STRINGS["ko"][key]
 
 
 def tab_names() -> dict | None:
-    """이 언어의 탭 이름표. 한국어면 None — topics.py 에 박힌 값을 그대로 쓴다."""
+    """현재 언어 탭 이름표. 한국어면 None (topics.py 값 사용)."""
     return TAB_NAMES.get(LOCALE)

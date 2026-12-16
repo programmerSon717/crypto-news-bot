@@ -1,15 +1,13 @@
-"""탭 안의 글을 원 게시일 기준으로 다시 정렬한다.
+"""탭 안의 글을 원 게시일 기준으로 재정렬.
 
-텔레그램은 메시지 순서를 바꾸는 API가 없고 새 글을 무조건 맨 아래에 붙인다.
-그래서 실시간 글이 쌓이면 '최신이 위' 순서가 어긋난다.
-이 명령은 저장해둔 발행 원문을 지우고 원하는 순서로 다시 올려 정렬을 되돌린다.
+텔레그램은 메시지 순서 변경 API가 없고 새 글은 항상 맨 아래에 붙음.
+실시간 글이 쌓이면 순서가 꼬이므로, 저장된 발행 원문을 지우고 순서대로 다시 올린다.
 
     python main.py --resort                  # 모든 탭
     python main.py --resort --only 이슈       # 특정 탭만
     python main.py --resort --dry-run        # 어떤 순서가 될지만 출력
 
-모델을 다시 부르지 않는다. 저장된 본문과 사진 file_id 를 그대로 재사용하므로
-비용이 들지 않고 내용도 그대로다.
+모델 호출 없음. 저장된 본문, 사진 file_id 재사용 (비용 0, 내용 동일).
 """
 import asyncio
 import html
@@ -22,14 +20,12 @@ import topics
 
 KST = timezone(timedelta(hours=9))
 
-# 텔레그램은 탭을 열면 **맨 아래**로 이동한다.
-# 따라서 열자마자 최신을 보려면 최신이 맨 아래에 있어야 한다 = 과거가 위.
-# (최신을 위에 놓으면 탭을 열 때 가장 오래된 글이 먼저 보인다)
+# NOTE: 텔레그램은 탭 열면 맨 아래로 스크롤됨. 최신을 바로 보려면 과거가 위에 있어야 함
 NEWEST_ON_TOP = False
 
 
 def _sort_key(row: dict) -> float:
-    """원 게시 시각 기준. 없으면 발행 순서를 대신 쓴다."""
+    """정렬 키 (원 게시 시각, 없으면 0)."""
     return row.get("origin_at") or 0.0
 
 
@@ -69,13 +65,13 @@ async def run(client: httpx.AsyncClient, store, only: str | None = None,
 
         thread_id = topics.thread_id_for(category)
 
-        # 먼저 전부 지운다. 하나씩 지우고 올리면 중간에 순서가 섞인다.
+        # 전부 먼저 삭제 (하나씩 지우고 올리면 순서 섞임)
         for r in group:
             for mid in [r["message_id"], *r.get("extra_ids", [])]:
                 await publisher.delete(client, mid)
                 await asyncio.sleep(0.3)
 
-        # 원하는 순서대로 다시 올린다
+        # 순서대로 재발행
         for r in group:
             photo_id = None
             if r.get("photo_file_id"):

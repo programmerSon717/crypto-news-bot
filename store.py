@@ -1,4 +1,4 @@
-"""발행 이력 저장소. URL(또는 소스별 고유 ID) 기준으로 중복 발행을 막는다."""
+"""발행 이력 저장소. URL(또는 소스별 고유 ID) 기준 중복 발행 방지."""
 import hashlib
 import re
 import sqlite3
@@ -6,21 +6,18 @@ import time
 from contextlib import contextmanager
 from urllib.parse import parse_qsl, urlencode, urlsplit, urlunsplit
 
-# 같은 기사인데 URL 만 달라 보이게 만드는 추적 파라미터.
-# 예: 블록미디어는 RSS 링크에 ?utm_source=general&utm_medium=rss 를 붙인다.
+# URL 정규화 시 제거할 추적 파라미터
+# ex) 블록미디어 RSS 링크에 ?utm_source=general&utm_medium=rss 붙음
 _TRACKING = re.compile(r"^(utm_.*|fbclid|gclid)$")
 
 
 def normalize_url(url: str) -> str:
-    """같은 기사면 같은 문자열이 되도록 URL 을 정리한다.
+    """URL 정규화 (소스 무관 중복 체크용).
 
-    한 매체를 여러 피드로 등록하면(일반 피드 + 규제 피드 등) 같은 기사가
-    두 번 들어온다. 중복제거 키는 '소스이름+고유값' 해시라 소스 이름이 다르면
-    같은 기사도 다른 키가 되어 두 번 발행된다. 그걸 막으려고 URL 을 정규화해
-    소스와 무관한 두 번째 잣대로 쓴다.
+    한 매체를 여러 피드로 등록하면(일반 + 규제 피드 등) 같은 기사가 두 번 들어오는데,
+    seen 키는 소스이름+고유값 해시라 못 잡음. 그래서 URL 기준으로 한 번 더 거른다.
 
-    스킴(http/https)과 www, 끝 슬래시, 추적 파라미터, 프래그먼트를 떼어낸다.
-    기사 식별에 쓰이는 일반 쿼리(?id=123 등)는 남긴다.
+    스킴, www, 끝 슬래시, 추적 파라미터, 프래그먼트 제거. 일반 쿼리(?id=123 등)는 유지.
     """
     if not url:
         return ""
@@ -38,7 +35,7 @@ def normalize_url(url: str) -> str:
 
 
 def _as_float(v) -> float | None:
-    """origin_at 은 ALTER TABLE 로 붙인 TEXT 컬럼이라 문자열로 돌아온다."""
+    """float 변환. origin_at 은 ALTER TABLE 로 추가한 TEXT 컬럼이라 문자열로 옴."""
     try:
         return float(v)
     except (TypeError, ValueError):
@@ -57,8 +54,7 @@ class Store:
                     published_at REAL
                 )"""
             )
-            # 발행한 메시지의 id. 나중에 형식을 고쳐 수정(editMessageText)하거나
-            # 잘못 나간 글을 지우려면 id가 있어야 한다. 없으면 손댈 방법이 없다.
+            # 발행 메시지 id 저장 (editMessageText 수정, 삭제할 때 필요)
             c.execute(
                 """CREATE TABLE IF NOT EXISTS published (
                     key TEXT PRIMARY KEY,
@@ -69,23 +65,20 @@ class Store:
                     published_at REAL
                 )"""
             )
-            # 시간별 다이제스트를 만들려면 헤드라인만으로는 부족해 분류·요약문도 남긴다.
-            # 이미 만들어진 DB에도 적용되도록 없을 때만 컬럼을 추가한다.
+            # 다이제스트용으로 분류, 요약문 컬럼 추가 (기존 DB 대응: 없을 때만 ALTER)
             cols = {r[1] for r in c.execute("PRAGMA table_info(published)")}
-            # text 는 발행 원문(HTML). 나중에 다른 탭으로 옮길 때 그대로 다시 쓸 수 있다.
-            # extra_ids: 한 글이 사진+본문 두 메시지로 나갈 때 나머지 id(쉼표 구분)
-            # 재정렬(--resort)에 필요한 것들:
-            #   photo_file_id — 사진을 다시 올릴 때 재업로드 없이 그대로 재사용
-            #   origin_at     — 기사/트윗의 원래 게시 시각. 정렬 기준(발행 시각이 아님)
-            # mirror_ids: 같은 글을 다른 탭에도 올렸을 때 그쪽 message_id(쉼표 구분).
-            # extra_ids 와 섞으면 안 된다 — extra_ids 는 '같은 탭의 딸린 메시지'라
-            # --resort 가 한 탭으로 다시 몰아넣는다. 미러는 다른 탭에 있어야 한다.
+            # text: 발행 원문(HTML), 탭 이동 시 재사용
+            # extra_ids: 사진+본문 두 메시지로 나갈 때 나머지 id (쉼표 구분)
+            # photo_file_id: --resort 때 사진 재업로드 없이 재사용
+            # origin_at: 원 게시 시각, --resort 정렬 기준 (발행 시각 아님)
+            # mirror_ids: 다른 탭에 올린 사본 message_id (쉼표 구분)
+            # NOTE: mirror_ids 를 extra_ids 에 섞으면 안 됨. extra_ids 는 같은 탭 소속이라
+            #       --resort 가 한 탭으로 몰아넣음
             for col in ("category", "lede", "text", "extra_ids",
                         "photo_file_id", "origin_at", "mirror_ids"):
                 if col not in cols:
                     c.execute(f"ALTER TABLE published ADD COLUMN {col} TEXT")
-            # 소스 이름과 무관하게 '이 기사를 이미 봤는가'를 판정하는 색인.
-            # seen 은 소스이름+고유값 해시라 같은 기사가 다른 피드로 들어오면 못 잡는다.
+            # 소스 무관 URL 색인 (seen 은 소스별 해시라 다른 피드로 들어온 같은 기사를 못 잡음)
             c.execute(
                 """CREATE TABLE IF NOT EXISTS seen_urls (
                     url_key TEXT PRIMARY KEY,
@@ -94,8 +87,7 @@ class Store:
                     first_seen REAL
                 )"""
             )
-            # 이미 발행된 글들을 색인에 한 번 채워 넣는다(표가 비었을 때만).
-            # 이게 없으면 도입 직후 과거 기사가 다시 발행될 수 있다.
+            # 색인이 비었으면 기존 발행글로 1회 백필 (안 하면 도입 직후 과거 기사 재발행됨)
             if not c.execute("SELECT 1 FROM seen_urls LIMIT 1").fetchone():
                 rows = c.execute(
                     "SELECT source_url, headline FROM published WHERE source_url IS NOT NULL"
@@ -110,7 +102,7 @@ class Store:
                 if rows:
                     print(f"[store] 기존 발행 {len(rows)}건을 URL 색인에 등록")
 
-            # 다이제스트 중복 발행 방지용 — 어느 구간까지 요약했는지 기록
+            # 다이제스트 중복 발행 방지 (요약한 구간 기록)
             c.execute(
                 """CREATE TABLE IF NOT EXISTS digest_log (
                     scope TEXT,
@@ -139,7 +131,7 @@ class Store:
             return row is not None
 
     def is_url_seen(self, url: str) -> bool:
-        """소스 이름과 무관하게, 이 기사를 이미 처리했는가."""
+        """소스 무관하게 이미 처리한 URL 인지 확인."""
         k = normalize_url(url)
         if not k:
             return False
@@ -200,7 +192,7 @@ class Store:
         ]
 
     def update_published_ids(self, key: str, message_id: int, extra_ids: list):
-        """재정렬로 메시지를 다시 올린 뒤 새 id 로 갱신한다."""
+        """재정렬 후 새 message_id 로 갱신."""
         with self._conn() as c:
             c.execute(
                 "UPDATE published SET message_id=?, extra_ids=? WHERE key=?",
@@ -216,7 +208,7 @@ class Store:
             )
 
     def published_between(self, start: float, end: float) -> list[dict]:
-        """구간 안에 발행된 글 목록(오래된 순). 다이제스트 재료."""
+        """구간 내 발행글 목록 (오래된 순, 다이제스트용)."""
         with self._conn() as c:
             rows = c.execute(
                 """SELECT category, headline, lede, source_url, message_id, published_at
@@ -232,10 +224,9 @@ class Store:
         ]
 
     def recent_for_dedup(self, hours: int = 12, limit: int = 10) -> list[dict]:
-        """중복 판정에 쓸 최근 발행 목록.
+        """모델 중복 판정용 최근 발행 목록.
 
-        모델에게 "이미 이런 게 나갔다"고 알려주려는 것이라 헤드라인과 한 줄 요약만
-        보낸다. 본문까지 실으면 토큰만 늘고 판정은 나아지지 않는다.
+        헤드라인 + 한 줄 요약만 넘김 (본문까지 넣으면 토큰만 늘고 판정은 그대로).
         """
         since = time.time() - hours * 3600
         with self._conn() as c:
@@ -259,11 +250,10 @@ class Store:
         return out
 
     def recent_headlines(self, hours: int = 24, limit: int = 400) -> list[tuple[str, str]]:
-        """(탭, 헤드라인) 최근 발행 목록. 코드 중복 판정(`eventdup`)에 쓴다.
+        """(탭, 헤드라인) 최근 발행 목록. eventdup 코드 중복 판정용.
 
-        `recent_for_dedup` 과 쓰임이 다르다 — 저쪽은 모델에게 보여 줄 목록이라
-        리드·시각까지 담고 개수를 아껴야 하지만, 이쪽은 코드가 보는 것이라
-        헤드라인만 있으면 되고 수백 건을 넣어도 비용이 없다.
+        recent_for_dedup 은 모델 입력용이라 개수를 아끼지만, 여기는 코드에서만 쓰므로
+        헤드라인만 수백 건 넣어도 비용 없음.
         """
         since = time.time() - hours * 3600
         with self._conn() as c:
@@ -276,7 +266,7 @@ class Store:
         return [(r[0] or "", r[1]) for r in rows]
 
     def kv_get(self, key: str, default: str = "") -> str:
-        """작은 운영 상태값. 자료검색 탭의 getUpdates offset·일일 호출 수 등."""
+        """운영 상태값 조회 (자료검색 탭 getUpdates offset, 일일 호출 수 등)."""
         with self._conn() as c:
             c.execute("CREATE TABLE IF NOT EXISTS kv "
                       "(k TEXT PRIMARY KEY, v TEXT)")
@@ -291,10 +281,9 @@ class Store:
                       "ON CONFLICT(k) DO UPDATE SET v=excluded.v", (key, value))
 
     def add_call_counts(self, day: str, counts: dict) -> dict:
-        """하루치 모델 호출 수를 누적한다. {"모델|종류": n} 꼴.
+        """일일 모델 호출 수 누적. {"모델|종류": n} 형식, 누적 후 전체를 반환.
 
-        무료 한도가 왜 떨어지는지 **추정하지 않고 세기 위한** 기록이다
-        (summarizer._count 참고). 돌려주는 값은 누적 후의 전체.
+        NOTE: 무료 한도 소진 원인을 추정 말고 실제로 세려고 만든 것 (summarizer._count 참고)
         """
         import json as _json
         cur = _json.loads(self.kv_get(f"calls:{day}", "{}") or "{}")
@@ -304,11 +293,10 @@ class Store:
         return cur
 
     def searchable(self, limit: int = 30000) -> list[tuple]:
-        """자료검색 색인(`search.Index`)에 넣을 발행글.
+        """자료검색 색인(search.Index)용 발행글 목록.
 
-        본문(`text`)은 넣지 않는다 — HTML·이모지·해시태그가 섞여 잡음이 크고,
-        리드가 이미 사건을 한 문장으로 담고 있다. 원문이 필요하면 `message_id`
-        로 채널 글을 링크한다.
+        본문(text)은 제외. HTML, 이모지, 해시태그 때문에 잡음이 크고 리드로 충분함.
+        원문은 message_id 로 채널 글 링크.
         """
         with self._conn() as c:
             rows = c.execute(
@@ -320,7 +308,7 @@ class Store:
         return [tuple(r) for r in rows]
 
     def all_headlines(self, limit: int = 30000) -> list[str]:
-        """발행한 모든 헤드라인. 낱말 희귀도(IDF) 학습용."""
+        """전체 발행 헤드라인 (IDF 학습용)."""
         with self._conn() as c:
             rows = c.execute(
                 "SELECT headline FROM published WHERE headline IS NOT NULL "
@@ -344,12 +332,12 @@ class Store:
             )
 
     def drop_published(self, key: str):
-        """발행 기록만 지운다. seen 은 남겨 다시 수집되지 않게 한다."""
+        """발행 기록만 삭제. seen 은 남겨서 재수집 방지."""
         with self._conn() as c:
             c.execute("DELETE FROM published WHERE key=?", (key,))
 
     def forget(self, key: str):
-        """재발행할 수 있도록 이력에서 지운다."""
+        """재발행 가능하도록 이력 삭제."""
         with self._conn() as c:
             c.execute("DELETE FROM seen WHERE key=?", (key,))
             c.execute("DELETE FROM published WHERE key=?", (key,))
