@@ -115,7 +115,7 @@ def annotate_origin(data: dict, item: NewsItem):
 
     data["_source_name"] = item.source
 
-    # 실시간 글도 시각 표기 (요청사항)
+    # 실시간 글도 시각 표기
     if item.published_at is None:
         return
     dt = datetime.fromtimestamp(item.published_at, KST)

@@ -29,7 +29,7 @@ WANTED = re.compile(
 # 2 이상 평일 10건 정도, 1 까지면 30건 넘음
 MIN_IMPORTANCE = int(os.getenv("TE_CAL_MIN_IMPORTANCE", "2"))
 
-# 지난 발표 뒤늦게 올리지 말 것 (요청)
+# 지난 발표 뒤늦게 올리지 말 것
 FRESH_MIN = int(os.getenv("TE_CAL_FRESH_MIN", "45"))
 
 _US = ("US",)

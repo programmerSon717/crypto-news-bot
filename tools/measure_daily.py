@@ -2,7 +2,7 @@
 """일일 발행량/한도/가격필터 측정 -> reports/YYYY-MM-DD.md
 
 2026-09-04 규제 중심 개편 + 가격 필터 효과 측정용. 읽기 전용.
-맥 launchd 로 돌림 (세션 예약은 터미널 닫으면 사라짐).
+맥 launchd 로 돌림 (터미널 닫아도 돌게).
 
     python3 tools/measure_daily.py
     python3 tools/measure_daily.py --stdout

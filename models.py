@@ -22,7 +22,7 @@ class NewsItem:
     # FOMC, 연준 연설 등. summarize_briefing 로 감
     deep: bool = False
 
-    # FOMC, 미국 거시, 잭슨홀은 Global Macro + 이슈 둘 다 올림 (요청사항)
+    # FOMC, 미국 거시, 잭슨홀은 Global Macro + 이슈 둘 다 올림
     mirror_to: str = ""
 
     # 퍼온 글 원문 주소. 없으면 url

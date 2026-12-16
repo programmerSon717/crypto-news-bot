@@ -10,11 +10,11 @@ from collectors import fed_speech, rss, te_calendar, tradingeconomics
 from config import settings
 from models import NewsItem
 
-# 미국 건은 미국매크로로 분리 (요청). country.enforce() 와 방향 맞출 것
+# 미국 건은 미국매크로로 분리. country.enforce() 와 방향 맞출 것
 US_TAB = "US Rates"
 TARGET_TAB = "Global Macro"
 
-# 미국 거시는 이슈 탭에도 (요청)
+# 미국 거시는 이슈 탭에도
 MIRROR_TAB = "이슈"
 
 _US = re.compile(

@@ -1,4 +1,4 @@
-"""Gemini 무료 티어 요약. 인터페이스는 예전 Claude 버전이랑 동일
+"""Gemini 무료 티어 요약. summarize(item) 인터페이스는 예전 버전이랑 동일
 
 SDK 가 sync 라 to_thread 로 감쌈. 503 잦아서 재시도 + 모델 폴백
 """

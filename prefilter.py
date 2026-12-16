@@ -87,7 +87,7 @@ KEEP_PAT = re.compile(
     r"hack|exploit|breach|delist",
     re.I)
 
-# 거시지표는 통과 (2026-09-04 요청)
+# 거시지표는 통과 (2026-09-04)
 # "미국 7월 공장 주문 0.9% 증가하며 반등" 이 '반등' 에 잘리던 문제
 MACRO_PAT = re.compile(
     r"\bCPI\b|\bPCE\b|\bPPI\b|\bPMI\b|\bGDP\b|\bFOMC\b|"
