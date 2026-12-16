@@ -1,7 +1,7 @@
 # crypto-news-bot
 
-크립토 뉴스(국내 규제, 거래소 공지, 해외 이슈)를 모아 Gemini 로 요약하고 텔레그램 그룹 탭에 올리는 봇이다.
-GitHub Actions 에서 24시간 돈다.
+- 크립토 뉴스(국내 규제, 거래소 공지, 해외 이슈) 수집 -> Gemini 요약 -> 텔레그램 그룹 탭 발행하는 봇.
+- GitHub Actions에서 24시간 돌아감.
 
 ## Requirements
 
@@ -12,8 +12,8 @@ GitHub Actions 에서 24시간 돈다.
 
 ## Install
 
-1. 텔레그램 채널 생성, @BotFather 로 봇 생성, 봇을 채널 관리자로 추가
-2. `.env.example` 를 `.env` 로 복사하고 토큰 입력
+1. 텔레그램 채널 생성, @BotFather로 봇 생성, 봇을 채널 관리자로 추가
+2. `.env.example`를 `.env`로 복사하고 토큰 입력
 3. 설치
 
 ```bash
@@ -31,7 +31,7 @@ python main.py --urgent            # 긴급 레인만 1회
 python main.py --digest            # 시간별 다이제스트
 ```
 
-나머지 옵션(`--purge`, `--resort`, `--reroute`, `--answer` 등)은 `HANDOFF.md` 4절에 있다.
+- 나머지 옵션(`--purge`, `--resort`, `--reroute`, `--answer` 등)은 `HANDOFF.md` 로컬 실행 및 진단 참고.
 
 백필:
 
@@ -40,9 +40,9 @@ python main.py --since 2026-08-16 --dry-run   # 발행 없이 대상 확인
 python main.py --since 2026-08-16             # 실제 발행
 ```
 
-- 지정 날짜 00:00 KST 이후 기사만 시간순으로 발행한다
-- 발행일 없는 소스(거래소 공지 등)는 제외한다. 과거 공지가 끝없이 들어오기 때문
-- 블록미디어는 RSS 가 최신 10건만 줘서 공개 사이트맵으로 당일분을 채운다
+- 지정 날짜 00:00 KST 이후 기사만 시간순으로 발행함.
+- 발행일 없는 소스(거래소 공지 등)는 제외. 과거 공지가 끝없이 들어오기 때문.
+- 블록미디어는 RSS가 최신 10건만 줘서 공개 사이트맵으로 당일분 채움.
 
 ## Pipeline
 
@@ -58,7 +58,7 @@ python main.py --since 2026-08-16             # 실제 발행
 [발행] Telegram Bot API sendMessage (HTML + blockquote)
 ```
 
-사전 필터, 탭 라우팅, 긴급 레인 등 세부 흐름은 `HANDOFF.md` 1절.
+- 사전 필터, 탭 라우팅, 긴급 레인 등 세부 흐름은 `HANDOFF.md` 동작 구조 및 주요 모듈 참고.
 
 ## Structure
 
@@ -125,28 +125,28 @@ crypto-news-bot/
 
 ### 설정
 
-- 스타일/페르소나: `prompts_ko.py` 의 SYSTEM_PROMPT (이모지 규칙, 코멘트 톤, bullet 개수 등)
-- 소스 추가: RSS 는 `config.py` 의 `rss_sources` 에 한 줄. API형은 `collectors/` 에 모듈 추가 후 `main.py` 루프에 연결
-- 발행 임계값: `.env` 의 `MIN_IMPORTANCE` (기본 3). 낮추면 공지까지 다 나가고 높이면 대형 뉴스만 나간다
-- 메시지 포맷: `publisher.py` 의 `render()`
+- 스타일/페르소나: `prompts_ko.py`의 SYSTEM_PROMPT (이모지 규칙, 코멘트 톤, bullet 개수 등)
+- 소스 추가: RSS는 `config.py`의 `rss_sources`에 한 줄. API형은 `collectors/`에 모듈 추가 후 `main.py` 루프에 연결.
+- 발행 임계값: `.env`의 `MIN_IMPORTANCE` (기본 3). 낮추면 공지까지 다 나가고 높이면 대형 뉴스만 나감.
+- 메시지 포맷: `publisher.py`의 `render()`
 
 ### GitHub Actions
 
-맥을 꺼도 10분마다 돈다. `.github/workflows/bot.yml` 참고.
+- 맥 꺼도 10분마다 돌아감. `.github/workflows/bot.yml` 참고.
 
-1. GitHub 에 빈 리포 생성. public 권장 (private 는 무료 2,000분/월이라 10분 주기면 초과)
-2. 푸시. `.gitignore` 가 `.env`, 세션 파일을 빼므로 비밀정보는 안 올라간다
-3. Settings -> Secrets and variables -> Actions 에 등록
+1. GitHub에 빈 리포 생성. public 권장 (private는 무료 2,000분/월이라 10분 주기면 초과)
+2. 푸시. `.gitignore`가 `.env`, 세션 파일을 빼서 비밀정보는 안 올라감
+3. Settings -> Secrets and variables -> Actions에 등록
    - `TELEGRAM_BOT_TOKEN`
-   - `TELEGRAM_CHANNEL_ID` (그룹이면 `-100` 으로 시작하는 숫자 id)
+   - `TELEGRAM_CHANNEL_ID` (그룹이면 `-100`으로 시작하는 숫자 id)
    - `GEMINI_API_KEY`
-4. Actions -> crypto-news-bot -> Run workflow 로 1회 수동 실행해서 확인
+4. Actions -> crypto-news-bot -> Run workflow로 1회 수동 실행해서 확인
 
-- `main.py --once` 로 1회 돌고 종료한다
-- `botstate.sqlite3` 를 리포에 커밋해서 다음 실행 때 중복 발행을 막는다
-- `concurrency` 로 동시 실행을 막는다 (상태 경합)
-- Telethon 채널 수집은 클라우드에서 꺼진다. 세션 파일이 개인 계정 권한이라 리포에 못 올린다
-- GitHub cron 은 부하에 따라 몇 분씩 밀린다 (무료 티어)
+- `main.py --once`로 1회 돌고 종료함.
+- `botstate.sqlite3`를 리포에 커밋해서 다음 실행 때 중복 발행 막음.
+- `concurrency`로 동시 실행 막음 (상태 경합).
+- Telethon 채널 수집은 클라우드에서 꺼짐. 세션 파일이 개인 계정 권한이라 리포에 못 올림.
+- GitHub cron은 부하에 따라 몇 분씩 밀림 (무료 티어).
 
 ### VPS (systemd)
 
@@ -168,14 +168,14 @@ WantedBy=multi-user.target
 
 ### 주의
 
-- 저작권: 전문 복제 없이 요약 + 원문 링크만 쓴다. 현재 구조가 그렇다
-- Binance/Upbit 공지 API 는 비공식 엔드포인트다. 스키마 변경, 차단 가능성 있음. 실패하면 스킵한다
-- 코멘트가 투자 권유로 읽히지 않게 프롬프트에 가드가 있다. 공개 운영 시 채널 소개에 면책 문구를 넣는 게 좋다
+- 저작권: 전문 복제 없이 요약 + 원문 링크만 씀. 현재 구조가 그렇게 돼 있음.
+- Binance/Upbit 공지 API는 비공식 엔드포인트. 스키마 변경, 차단 가능성 있음. 실패하면 스킵.
+- 코멘트가 투자 권유로 읽히지 않게 프롬프트에 가드 넣어둠. 공개 운영 시 채널 소개에 면책 문구 넣을 것.
 
 ### TODO
 
-- X(트위터) 모니터링. 공식 API Basic tier(유료) 필요. `collectors/x.py` 로 특정 계정 폴링
-- 타 텔레그램 채널을 Telethon 으로 구독해서 소스로 사용
-- RSS summary 가 빈약한 소스는 본문 크롤링(trafilatura)해서 `body` 에 넣기
-- 원문 og:image 를 sendPhoto 로 같이 발행
+- X(트위터) 모니터링. 공식 API Basic tier(유료) 필요. `collectors/x.py`로 특정 계정 폴링
+- 타 텔레그램 채널을 Telethon으로 구독해서 소스로 사용
+- RSS summary가 빈약한 소스는 본문 크롤링(trafilatura)해서 `body`에 넣기
+- 원문 og:image를 sendPhoto로 같이 발행
 - 하루치 발행분을 모아 아침 브리핑 1건
