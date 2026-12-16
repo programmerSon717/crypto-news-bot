@@ -1,12 +1,11 @@
-"""발행된 글(HTML)을 다시 부품으로 뜯는다.
+"""발행된 글(HTML)을 부품 단위로 다시 파싱.
 
-영문판을 만들 때 한국어판이 지금까지 발행한 글을 그대로 옮기려면, 원 기사를
-다시 긁어오는 대신 **이미 만들어 둔 결과물**을 재료로 쓰는 편이 낫다.
-  · 옛 URL 은 상당수가 죽거나 유료화돼 다시 못 읽는다
-  · 이미 사람이 확인한 내용이라 사실관계가 검증돼 있다
-  · 요약을 두 번 하지 않으니 무료 한도를 아낀다
+영문판 만들 때 원 기사 재수집 대신 한국어판 발행 결과물을 재료로 씀.
+  - 옛 URL 은 상당수 죽었거나 유료화됨
+  - 이미 확인된 내용이라 사실관계 검증돼 있음
+  - 요약 두 번 안 하니 무료 한도 절약
 
-렌더 포맷(publisher.render)이 규칙적이라 역으로 뜯을 수 있다.
+publisher.render 포맷이 규칙적이라 역파싱 가능.
 """
 import html as _html
 import re
@@ -19,8 +18,12 @@ def _plain(s: str) -> str:
 
 
 def parse(text: str) -> dict | None:
-    """발행 원문 → {headline, header_emoji, lede, section_title, bullets,
-    comment, update_note, context, impact, watch, hashtags}"""
+    """발행 원문을 dict 로 파싱.
+
+    Returns:
+        {headline, header_emoji, lede, section_title, bullets,
+        comment, update_note, context, impact, watch, hashtags}
+    """
     if not text:
         return None
     out: dict = {"bullets": [], "hashtags": []}
@@ -68,7 +71,7 @@ def parse(text: str) -> dict | None:
 
 
 def missing(d: dict) -> list[str]:
-    """필수 부품 중 빠진 것."""
+    """빠진 필수 필드 목록."""
     need = ("headline", "lede", "comment")
     out = [k for k in need if not d.get(k)]
     if not d.get("bullets"):

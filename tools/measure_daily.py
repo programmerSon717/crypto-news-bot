@@ -1,13 +1,10 @@
 #!/usr/bin/env python3
-"""하루치 발행량·한도·필터 실적을 재서 리포트 파일로 남긴다.
+"""일일 발행량/한도/필터 실적 측정 후 리포트 파일 저장.
 
-**클로드와 무관하게 돈다.** 맥의 launchd 가 정해진 시각에 이 스크립트를 실행하고,
-결과는 `reports/YYYY-MM-DD.md` 에 쌓인다. 터미널을 닫든 세션을 새로 열든 남는다.
-
-왜 필요한가: 2026-09-04 에 발행 범위를 규제 중심으로 바꾸고 가격 필터를 넣었다.
-그 효과를 하루 뒤에 재기로 했는데, 클로드 세션 예약은 터미널이 닫히면 사라진다.
-
-읽기만 한다 — 봇의 코드도 상태도 건드리지 않는다.
+맥 launchd 로 정해진 시각에 실행 (클로드 세션과 별개). 결과는 reports/YYYY-MM-DD.md.
+NOTE: 2026-09-04 발행 범위를 규제 중심으로 바꾸고 가격 필터 추가함. 그 효과 측정용.
+    클로드 세션 예약은 터미널 닫히면 사라져서 launchd 로 돌림.
+읽기 전용 (봇 코드, 상태 안 건드림).
 
     python3 tools/measure_daily.py           # 오늘 기준으로 재고 파일로 남긴다
     python3 tools/measure_daily.py --stdout  # 파일 대신 화면에 출력
@@ -29,7 +26,7 @@ BOTS = [
 ]
 REPORT_BOT = ROOT / "crypto-news-report"
 
-# 변경 전 기준선 (2026-09-03 실측)
+# 변경 전 기준선 (2026-09-03 측정값)
 BASELINE = {"한국어판": 357, "영문판": 273}
 PREDICTED = {"한국어판": 214, "영문판": 156}
 
@@ -39,7 +36,7 @@ def sh(*args, cwd):
 
 
 def pull_db(repo: pathlib.Path) -> pathlib.Path | None:
-    """원격 DB 를 임시로 받아온다. 로컬 작업물을 건드리지 않는다."""
+    """원격 DB 를 /tmp 로 받아옴 (로컬 작업물은 안 건드림)."""
     sh("git", "fetch", "-q", "origin", cwd=repo)
     dest = pathlib.Path("/tmp") / f"measure_{repo.name}.sqlite3"
     out = subprocess.run(["git", "show", "origin/main:botstate.sqlite3"],
@@ -61,7 +58,7 @@ def publishes(db: pathlib.Path, day: datetime.date):
 
 
 def quota(repo: pathlib.Path) -> str:
-    """7개 모델 중 몇 개가 살아 있는지. 모델당 1회씩만 부른다."""
+    """7개 모델 중 사용 가능한 개수 (모델당 1회 호출)."""
     code = (
         "import re, sys\n"
         "from google import genai\n"
@@ -90,7 +87,7 @@ def quota(repo: pathlib.Path) -> str:
 
 
 def price_filter_rate(repo: pathlib.Path, db: pathlib.Path, day: datetime.date) -> str:
-    """그날 발행분에 가격 필터를 돌려 몇 %가 걸리는지. 모델을 부르지 않는다."""
+    """해당일 발행분 중 가격 필터에 걸리는 비율 (모델 호출 없음)."""
     code = (
         "import sqlite3, datetime, sys\n"
         "import prefilter\n"

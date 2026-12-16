@@ -1,18 +1,14 @@
-"""발행 이력을 새 중복 판정으로 다시 돌려 '얼마나 막혔을지' 센다.
+"""발행 이력을 새 중복 판정으로 재생해서 차단 건수 집계.
 
     python tools/replay_dedup.py --db botstate.sqlite3
     python tools/replay_dedup.py --days 7 --show 30
 
-`eval_dedup.py` 가 '문턱이 맞는가'를 보는 것이라면, 이쪽은 **효과가 얼마인가**를
-본다. 실제로 나간 글을 시간순으로 다시 흘려보내면서, `main.process_items` 가
-하는 것과 같은 방식으로 판정한다 — 이미 통과한 글만 비교 대상에 쌓고,
-탭 제외(`SKIP_CATEGORIES`)도 그대로 적용한다.
+eval_dedup.py 는 문턱 검증용, 이건 효과 측정용.
+발행 글을 시간순으로 다시 돌리면서 main.process_items 와 같은 방식으로 판정
+(통과한 글만 비교 대상에 누적, SKIP_CATEGORIES 동일 적용).
 
-**주의: 이것은 상한이 아니라 하한이다.** 재생은 '이미 발행된 글'만 보므로,
-실제 운영에서는 여기에 더해 모델 쪽 판정(이력 창 10 → 120 확대)도 함께 걸린다.
-
-희귀도(IDF)는 전체 이력으로 미리 학습한다. 재생 구간만으로 세면 그 구간에서
-자주 나온 사건의 이름이 흔한 말로 취급돼 판정이 둔해진다.
+NOTE: 결과는 하한값. 재생은 발행된 글만 보고, 실제 운영에선 모델 쪽 판정(이력 창 10 -> 120)도 추가로 걸림.
+NOTE: IDF 는 전체 이력으로 학습. 재생 구간만 쓰면 그 구간에 자주 나온 사건 이름이 흔한 단어 취급돼서 판정이 둔해짐.
 """
 
 import argparse
@@ -25,7 +21,7 @@ sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 
 import eventdup  # noqa: E402
 
-# main.process_items 와 같은 값을 쓴다. 다르면 측정이 의미 없다.
+# main.process_items 와 같은 값 유지할 것 (다르면 측정 의미 없음)
 WINDOW_HOURS = int(os.getenv("DEDUP_CODE_HOURS", "36"))
 WINDOW_LIMIT = int(os.getenv("DEDUP_CODE_LIMIT", "500"))
 
@@ -53,7 +49,7 @@ def main() -> None:
         print("재생할 발행 이력이 없다.")
         return
 
-    # (발행시각, 헤드라인) 롤링 창. 실제 코드가 보는 것과 같게 유지한다.
+    # (발행시각, 헤드라인) 롤링 윈도우, 실제 코드와 동일하게
     window: list[tuple[float, str]] = []
     blocked: list[tuple[str, str, str, float]] = []
     kept_by_tab: Counter = Counter()
@@ -64,7 +60,7 @@ def main() -> None:
         if eventdup.skip(cat):
             kept_by_tab[cat] += 1
             continue
-        # 창에서 오래된 것을 버린다.
+        # 오래된 항목 제거
         cutoff = ts - WINDOW_HOURS * 3600
         window = [(t, h) for t, h in window if t >= cutoff][-WINDOW_LIMIT:]
 
@@ -72,7 +68,7 @@ def main() -> None:
         if hit:
             blocked.append((cat, head, hit[0], hit[1]))
             blocked_by_tab[cat] += 1
-            # 막힌 글은 발행되지 않으므로 창에 쌓지 않는다.
+            # 막힌 글은 발행 안 되니 윈도우에 안 넣음
             continue
         kept_by_tab[cat] += 1
         window.append((ts, head))

@@ -1,27 +1,22 @@
-"""중복 판정(`eventdup`)의 재현율·오탐을 실제 발행 이력으로 측정한다.
+"""중복 판정(eventdup) 재현율/오탐 측정 (실제 발행 이력 기준).
 
     python tools/eval_dedup.py                  # 요약만
     python tools/eval_dedup.py --db other.sqlite3
     python tools/eval_dedup.py --fp 40          # 오탐 후보를 40건까지 보여준다
 
-## 측정 방법
+재현:
+    CLUSTERS = 같은 사건이 여러 번 발행된 묶음 (2026-09 이력에서 수동 확인).
+    묶음 첫 글을 발행된 것으로 두고 나머지가 중복으로 걸리는지 확인.
 
-**재현(잡아야 하는 것)** — 아래 `CLUSTERS` 는 실제로 같은 사건이 여러 번 발행된
-묶음이다(2026-09 발행 이력에서 손으로 확인). 각 묶음의 첫 글을 '이미 발행된 것'
-으로 두고, 나머지가 중복으로 걸리는지 본다.
+오탐:
+    1. NEGATIVES = 수동 확인한 다른 사건 쌍. 하나라도 걸리면 실패.
+       처음 문턱 잡을 때 전부 지표 탭(나라만 다른 PMI/GDP)에서 나와서
+       eventdup.SKIP_CATEGORIES 가 생김.
+    2. 같은 날 발행 글 전수 비교, 탭별로 걸린 쌍 카운트.
+       서술형 탭은 표본상 거의 진짜 중복이었음 (이슈 8/8, US Policy 8/8).
+       숫자가 갑자기 튀면 문턱 의심.
 
-**오탐(막으면 안 되는 것)** — 두 가지로 본다.
-
- 1. `NEGATIVES` — 발행 이력에서 **손으로 확인한 '다른 사건' 쌍**이다. 여기서
-    하나라도 걸리면 실패로 본다. 처음 문턱을 잡을 때 이 목록이 전부 지표 탭
-    (나라만 다른 PMI·GDP 발표)에서 나왔고, 그래서 `eventdup.SKIP_CATEGORIES`
-    가 생겼다.
- 2. 같은 날 발행된 글끼리 전수 비교 — 탭별로 몇 쌍이 걸리는지 센다.
-    서술형 탭에서 걸리는 쌍은 표본 확인상 거의 다 **진짜 중복**이었다
-    (이슈 8/8, US Policy 8/8). 숫자가 갑자기 뛰면 문턱을 의심한다.
-
-문턱을 만지면 **반드시 이 스크립트를 다시 돌려** 재현이 떨어지지 않는지,
-오탐 목록에 엉뚱한 쌍이 늘지 않는지 확인한다.
+NOTE: 문턱 바꾸면 꼭 다시 돌려서 재현 하락, 오탐 증가 여부 확인할 것.
 """
 
 import argparse
@@ -35,7 +30,7 @@ sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 
 import eventdup  # noqa: E402
 
-# 손으로 확인한 중복 묶음. 첫 줄이 먼저 나간 글, 나머지는 걸려야 하는 글.
+# 수동 확인한 중복 묶음. 첫 줄은 먼저 나간 글, 나머지는 걸려야 하는 글
 CLUSTERS: list[tuple[str, list[str]]] = [
     ("체인링크 CCIP 2.0 출시 (09-28)", [
         "체인링크, CCIP 2.0 출시로 기업용 맞춤형 보안 검사 기능 도입",
@@ -92,10 +87,9 @@ CLUSTERS: list[tuple[str, list[str]]] = [
 ]
 
 
-# 손으로 확인한 '다른 사건' 쌍. (탭, 글A, 글B).
-#
-# 대부분은 지표·거래소 탭이라 `eventdup.SKIP_CATEGORIES` 가 막아 준다. 마지막
-# 둘은 **서술형 탭**이라 문턱만이 방어선이다 — 여기서 하나라도 걸리면 실패다.
+# 수동 확인한 다른 사건 쌍 (탭, 글A, 글B)
+# 대부분 지표/거래소 탭이라 SKIP_CATEGORIES 로 걸러짐.
+# NOTE: 서술형 탭 쌍은 문턱이 유일한 방어선. 하나라도 걸리면 실패
 NEGATIVES: list[tuple[str, str, str]] = [
     ("Global Macro", "몬테네그로 2026년 8월 연간 인플레이션율 4.5% 기록",
      "러시아 8월 연간 인플레이션율 6.3% 기록… 시장 예상치 부합"),
@@ -111,8 +105,7 @@ NEGATIVES: list[tuple[str, str, str]] = [
      "일본 10년물 국채 금리 30년 만에 최고치 경신"),
     ("이슈", "미국 XRP 현물 ETF 일간 2619만 달러 순유입",
      "미국 비트코인 현물 ETF, 9일간의 순유입세 마감하고 순유출 기록"),
-    # 아래 둘은 tools/replay_dedup.py 로 발행 이력을 재생하다 찾은 것이다.
-    # 둘 다 공유 낱말이 2개뿐이라 MIN_SHARED 가 막는다.
+    # 아래 둘은 tools/replay_dedup.py 재생 중 발견. 공유 단어 2개라 MIN_SHARED 로 막힘
     ("이슈", "Pyth Network, 나스닥 실시간 시세 데이터 외부분파사 선정",
      "X, 실시간 암호화폐 시세 확인 및 거래 연동 기능 도입"),
     ("US Policy", "비트와이즈, 클래리티법 무산에도 강세장 지속 전망",
@@ -132,10 +125,13 @@ NEGATIVES: list[tuple[str, str, str]] = [
 
 
 def negatives() -> int:
-    """막혀야 할 쌍이 통과했는지 본다. 돌려주는 값은 **진짜 오탐**의 수다.
+    """NEGATIVES 오탐 검사.
 
-    탭 제외(`SKIP_CATEGORIES`)로 막히는 것과 문턱으로 막히는 것을 갈라 센다.
-    앞의 것은 문턱이 느슨해도 안전하지만, 뒤의 것은 문턱이 유일한 방어선이다.
+    탭 제외(SKIP_CATEGORIES)로 막힌 것과 문턱으로 막힌 것을 따로 카운트.
+    탭 제외분은 문턱과 무관하게 안전, 나머지는 문턱이 유일한 방어선.
+
+    Returns:
+        진짜 오탐 건수
     """
     bad = 0
     by_tab = 0
@@ -169,7 +165,7 @@ def recall() -> tuple[int, int]:
             else:
                 print(f"    [놓침] {h}")
                 print(f"           ↔ {first}")
-            # 실제 흐름과 같게, 통과한 글은 발행된 것으로 쌓는다.
+            # 실제 흐름처럼 통과한 글은 발행된 걸로 누적
             if not found:
                 seen.append(h)
         hit += ok
@@ -186,7 +182,7 @@ def false_positives(db: str, limit: int) -> None:
            FROM published WHERE headline IS NOT NULL
              AND published_at > strftime('%s','now','-45 days')"""
     ).fetchall()
-    # 실제 동작과 같게, 코드 판정을 걸지 않는 탭은 제외한다.
+    # 실제 동작처럼 코드 판정 안 하는 탭은 제외
     byday: dict[str, list[str]] = defaultdict(list)
     skipped = 0
     for day, cat, head in rows:
@@ -228,8 +224,8 @@ def main() -> None:
     ap.add_argument("--fp", type=int, default=25, help="오탐 후보 출력 개수")
     args = ap.parse_args()
 
-    # 희귀도(IDF)를 발행 이력에서 학습한다. 실제 봇과 같은 조건으로 재야 한다 —
-    # 코퍼스가 없으면 모든 낱말이 같은 무게가 돼 점수 자체가 달라진다.
+    # 발행 이력으로 IDF 학습 (실제 봇과 같은 조건)
+    # 코퍼스 없으면 모든 단어 가중치가 같아져서 점수가 달라짐
     corpus = 0
     if os.path.exists(args.db):
         corpus = eventdup.set_corpus(

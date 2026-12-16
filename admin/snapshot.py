@@ -1,7 +1,7 @@
-"""봇 운영 상태를 한 덩어리 JSON 으로 모은다. 웹 어드민 페이지의 원료.
+"""봇 운영 상태를 JSON 하나로 수집 (웹 어드민 페이지용).
 
-네트워크가 막히거나 형식이 바뀌어도 **부분 실패로 끝나야** 한다 —
-한 항목이 죽어도 나머지는 채운다. 상태판이 통째로 안 뜨는 게 최악이다.
+NOTE: 네트워크 장애나 포맷 변경이 있어도 부분 실패로 끝낼 것.
+    한 항목 죽어도 나머지는 채움 (상태판 전체가 안 뜨는 게 최악).
 """
 import collections
 import datetime
@@ -57,18 +57,18 @@ def collect_git():
     }
 
 
-# 되돌리기가 '보존'하는 경로. rollback.yml 의 목록과 반드시 같아야 한다.
-# 이 경로만 바꾼 커밋은 되돌려도 봇 동작이 하나도 안 바뀌므로 버전 목록에서 뺀다.
-# (안 그러면 문서만 고친 커밋에 '적용'을 눌렀는데 아무 일도 안 일어난다)
+# 되돌리기 보존 경로. NOTE: rollback.yml 목록과 반드시 일치시킬 것
+# 이 경로만 바꾼 커밋은 되돌려도 동작 변화가 없어서 버전 목록에서 제외
+# (안 그러면 문서 커밋에 '적용' 눌러도 아무 일 없음)
 PRESERVED = ("botstate.sqlite3", "topics.json", "docs/", "admin/",
              "HANDOFF.md", "RULES.md", ".github/workflows/rollback.yml")
 
 
 def collect_versions(limit=25):
-    """되돌릴 수 있는 '코드 버전' 목록.
+    """되돌리기 가능한 코드 버전 목록.
 
-    발행 이력 커밋이 20분마다 쌓이므로 그냥 git log 를 보여주면 실제로 무엇이
-    바뀐 버전인지 사람이 못 고른다. 코드·설정·워크플로를 건드린 커밋만 남긴다.
+    발행 이력 커밋이 20분마다 쌓여서 git log 그대로는 고르기 힘듦.
+    코드/설정/워크플로 변경 커밋만 남김.
     """
     raw = sh("git", "log", "origin/main", "-200",
              "--format=%x1e%H%x1f%ct%x1f%s%x1f%b%x1f", "--name-only")
@@ -101,9 +101,8 @@ def collect_versions(limit=25):
         if len(out) >= limit:
             break
 
-    # '지금 돌고 있는 버전'은 HEAD 커밋이 아니다. HEAD 가 문서·상태 커밋이면
-    # 실제로 적용 중인 로직은 그보다 앞선 코드 커밋이다. HEAD 의 조상 중
-    # 가장 최근 코드 버전을 찾아 표시한다.
+    # 현재 버전 표시. HEAD 가 문서/상태 커밋일 수 있어서
+    # HEAD 조상 중 가장 최근 코드 버전을 current 로 표시
     for v in out:
         if _is_ancestor(v["sha"], head):
             v["current"] = True
@@ -194,18 +193,18 @@ def poll_rhythm(commits):
             "last": marks[0]["when"] if marks else None}
 
 
-# ── 히스토리 저장소 ──
-# 별도 DB(Mongo 등)를 두지 않는다. 리포가 public 이라 여기 쌓으면
-#   · 누구나 웹에서 읽을 수 있고(Pages)
-#   · 나중에 이 저장소를 여는 사람도 자격증명 없이 그대로 읽는다.
-# 한 줄 = 한 시점. 오래된 것부터 잘라 파일이 무한정 커지지 않게 한다.
+# ---- 히스토리 저장 ----
+# 별도 DB(Mongo 등) 없이 public 리포에 저장
+#   - Pages 로 누구나 웹에서 읽을 수 있음
+#   - 나중에 레포 여는 사람도 자격증명 없이 읽을 수 있음
+# 한 줄 = 한 시점. 오래된 것부터 잘라서 파일 크기 제한
 DOCS = os.path.join(ROOT, "docs")
 HISTORY = os.path.join(DOCS, "history.jsonl")
 HISTORY_MAX = 3000          # 20분 간격이면 약 40일치
 
 
 def append_history(snap):
-    """상태판에 그릴 만한 값만 추려 한 줄 남긴다. 원본 전체를 쌓으면 금방 수십 MB 가 된다."""
+    """상태판용 값만 골라 한 줄 추가 (원본 전체 쌓으면 금방 수십 MB)."""
     db, runs = snap.get("db", {}), (snap.get("actions", {}).get("runs") or [])
     live = next((r for r in runs if r["status"] == "in_progress"), None)
     recent = (db.get("recent") or [{}])[0]
@@ -226,7 +225,7 @@ def append_history(snap):
     if os.path.exists(HISTORY):
         with open(HISTORY, encoding="utf-8") as f:
             lines = [ln for ln in f.read().splitlines() if ln.strip()]
-    # 같은 분(minute)에 두 번 돌면 덮어쓴다 — 중복 점이 그래프를 망친다
+    # 같은 분(minute)에 두 번 돌면 덮어씀 (중복 점 방지)
     stamp = row["at"][:16]
     lines = [ln for ln in lines if not ln.startswith(f'{{"at": "{stamp}')]
     lines.append(json.dumps(row, ensure_ascii=False))

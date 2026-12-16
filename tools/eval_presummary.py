@@ -1,36 +1,26 @@
-"""요약 '전' 중복 차단이 호출을 얼마나 아끼고 뉴스를 얼마나 잃는지 잰다.
+"""요약 전 중복 차단 시뮬레이션 (호출 절감량 / 뉴스 유실량 측정).
 
     python tools/eval_presummary.py --db botstate.sqlite3 --days 14
 
-## 왜 따로 재야 하는가
-
-`eventdup` 의 판정(RULES 10-6)은 **요약이 끝난 뒤** 한국어 헤드라인끼리 비교한다.
-그래서 호출은 이미 쓴 뒤다. 같은 사건 기사 6건이 들어오면 6번 요약하고 5번 버린다.
-
-요약 전에 자르려면 **원문 제목**으로 판정해야 하는데, 이건 영어·중국어·일본어다.
-한국어 헤드라인과 겹치는 낱말이 구조적으로 적다. 대신 고유명사는 언어를 건너
-살아남는다 — `glossary.canonicalize` 가 영문 이름을 한글 표준으로 접어 주기 때문이다.
+배경:
+    eventdup 판정(RULES 10-6)은 요약 후 한국어 헤드라인끼리 비교라 호출은 이미 쓴 상태.
+    같은 사건 6건 들어오면 6번 요약하고 5번 버림.
+    요약 전에 자르려면 원문 제목(영/중/일)으로 판정해야 해서 한국어와 겹치는 단어가 적음.
+    고유명사는 glossary.canonicalize 가 한글 표준으로 바꿔줘서 언어 달라도 남음.
 
     Chainlink launches CCIP 2.0 to give apps more control   (CoinDesk, 영어)
     Chainlink 发布 CCIP 2.0，允许企业添加自定义安全检查       (PANews, 중국어)
     チェーンリンク「CCIP 2.0」公開                           (CoinPost, 일본어)
-    → 전부 {체인링크, CCIP} 를 공유한다
+    => 전부 {체인링크, CCIP} 공유
 
-## 위험이 다르다
+NOTE: 요약 후 판정은 틀려도 중복으로 안 내보내는 정도지만, 요약 전 판정은 기사를 아예 안 읽고 버림.
+    그래서 핵심 지표는 절감률 말고 유실률
+    (유실: 실제 발행됐던 기사를 중복으로 잘못 자른 비율). 0 에 가깝지 않으면 쓰면 안 됨.
 
-요약 후 판정은 틀려도 '중복으로 안 내보냄'이다. 요약 전 판정은 **기사를 아예
-안 읽고 버린다.** 그래서 이 스크립트가 재는 핵심 수치는 절감률이 아니라
-
-    유실: 실제로 발행됐던 기사를 '중복'으로 잘못 잘라낸 비율
-
-이다. 이 값이 0 에 가깝지 않으면 쓰면 안 된다.
-
-## 방법
-
-`seen` 에는 원문 제목이, `published` 에는 발행된 한국어 헤드라인이 있고 둘은
-같은 키를 쓴다. 시간순으로 재생하면서, 각 수집 항목이 **그 시점까지 이미 발행된**
-글과 같은 사건인지 본다. 같다고 판정되면 '요약 안 함'으로 세고, 그 항목이 실제로
-발행됐던 것이면 '유실'로 센다.
+방법:
+    seen(원문 제목)과 published(발행 헤드라인)는 같은 키 사용.
+    시간순 재생하면서 각 수집 항목이 그 시점까지 발행된 글과 같은 사건인지 확인.
+    같으면 요약 안 함으로 카운트, 그 항목이 실제 발행됐던 거면 유실로 카운트.
 """
 
 import argparse
@@ -44,18 +34,18 @@ import sqlite3  # noqa: E402
 
 import eventdup  # noqa: E402
 
-# 원문 제목 ↔ 한국어 헤드라인은 겹치는 낱말이 적다. 같은 언어끼리 비교할 때
-# 쓰는 MIN_SHARED(3)를 그대로 요구하면 아무것도 안 걸린다.
+# 원문 제목 vs 한국어 헤드라인은 겹치는 단어가 적어서
+# 같은 언어용 MIN_SHARED(3) 쓰면 아무것도 안 걸림
 MIN_SHARED_CROSS = 2
-# 공유 낱말 중 적어도 하나는 이만큼 드물어야 한다. 흔한 말 둘로 자르면 안 된다.
-# (weight 는 log((N+1)/(df+1))+1 이라, 6.0 은 발행 이력의 약 0.7% 이하에 나온 말)
+# 공유 단어 중 최소 하나는 이 이상 희귀해야 함 (흔한 단어 둘로 자르면 안 됨)
+# weight = log((N+1)/(df+1))+1, 6.0 은 발행 이력 약 0.7% 이하에 나온 단어
 MIN_RARE_WEIGHT = 6.0
-# 이미 발행된 글을 거슬러 볼 시간(시간).
+# 발행 글 비교 윈도우 (시간)
 WINDOW_HOURS = 36
 
 
 def crosslang_same(title: str, published_title: str) -> tuple[bool, float]:
-    """원문 제목과 발행된 헤드라인이 같은 사건인가."""
+    """원문 제목과 발행 헤드라인이 같은 사건인지 판정."""
     ta = eventdup.tokens(title)
     tb = eventdup.tokens(published_title)
     shared = (ta & tb) - eventdup.TEMPLATE_WORDS
@@ -79,7 +69,7 @@ def main() -> None:
         h for (h,) in con.execute(
             "SELECT headline FROM published WHERE headline IS NOT NULL"))
 
-    # 수집된 것 전부(원문 제목) + 그 중 발행된 것의 한국어 헤드라인·탭
+    # 수집 전체(원문 제목) + 발행된 건의 한국어 헤드라인/탭
     rows = con.execute(
         """SELECT s.published_at, s.title, p.headline, p.category
            FROM seen s LEFT JOIN published p ON p.key = s.key
@@ -92,8 +82,8 @@ def main() -> None:
 
     window: list[tuple[float, str]] = []     # (발행시각, 한국어 헤드라인)
     saved = 0          # 요약을 건너뛰게 되는 수집 항목
-    lost: list[tuple[str, str, float]] = []  # 진짜 유실(중복이 아닌데 잘릴 것)
-    dup_ok = 0         # 잘려도 되는 것(요약 후 판정도 중복이라 했을 것)
+    lost: list[tuple[str, str, float]] = []  # 진짜 유실 (중복 아닌데 잘릴 것)
+    dup_ok = 0         # 잘려도 되는 것 (요약 후 판정도 중복 처리했을 것)
     total = 0
 
     for ts, title, headline, category in rows:
@@ -111,9 +101,7 @@ def main() -> None:
         if hit:
             saved += 1
             if headline:
-                # 발행됐던 기사라고 전부 유실은 아니다. 요약 후 판정(eventdup)이
-                # **어차피 중복이라고 잘랐을 것**이면, 요약 전에 자르는 게 이득이다.
-                # 그 경우는 호출만 아끼는 것이지 뉴스를 잃는 게 아니다.
+                # 요약 후 판정(eventdup)에서도 어차피 중복이었을 거면 유실 아님 (호출만 절약)
                 already_dup = eventdup.find_covered(headline, [h for _t, h in window])
                 if already_dup:
                     dup_ok += 1
