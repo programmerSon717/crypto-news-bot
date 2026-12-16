@@ -1,17 +1,13 @@
-"""뉴스 탭 닫기 (일반 멤버 글쓰기 차단). 자료검색 탭만 열어 둠.
+"""뉴스 탭 닫기 (일반 멤버 글쓰기 차단)
 
-    python tools/lock_topics.py --dry-run     # 무엇을 바꿀지만 본다
-    python tools/lock_topics.py               # 실제로 적용
-    python tools/lock_topics.py --unlock      # 전부 되돌린다(다시 열기)
+    python tools/lock_topics.py --dry-run
+    python tools/lock_topics.py
+    python tools/lock_topics.py --unlock      # 되돌리기
 
-텔레그램 글쓰기 권한은 그룹 단위라 메시지 전송 끄면 자료검색 탭도 막힘 (토픽별 권한 없음).
-대신 포럼 토픽 열림/닫힘 상태를 이용. 닫힌 토픽은 관리자와 can_manage_topics 봇만 쓰기 가능.
-
-NOTE: 봇이 can_manage_topics 관리자가 아니면 닫는 순간 발행이 멈춤.
-    그래서 권한 먼저 확인하고 안 맞으면 아무것도 안 바꾸고 종료.
-    --unlock 은 빨리 풀어야 하니 권한 확인 없이 동작.
-
-되돌리기는 --unlock. 닫기는 메시지를 안 지우니 내용 유실 없음.
+글쓰기 권한은 그룹 단위라 토픽별로 못 막음. 그래서 토픽 close 사용
+(닫힌 토픽은 관리자 + can_manage_topics 봇만 쓰기 가능).
+주의: 봇이 can_manage_topics 없으면 닫는 순간 발행 멈춤. 권한 확인 먼저 하고 안 맞으면 종료.
+--unlock 은 급할 때 쓰는 거라 권한 확인 생략.
 """
 
 import argparse
@@ -28,13 +24,9 @@ from config import settings  # noqa: E402
 
 API = f"https://api.telegram.org/bot{settings.telegram_bot_token}"
 
-# 열어 둘 탭 (현재 비어 있음 = 전부 닫음)
-# NOTE: 자료검색도 1:1 대화로 옮김 (assistant.py). 그룹 탭에 질문하면 누가 뭘 찾았는지
-#       전원에게 보이고 ALL 탭에도 쌓임. 봇이 1:1 안내해도 질문은 이미 노출된 뒤라
-#       닫아 두고 안내문만 고정
+# 비어 있음 = 전부 닫음. 자료검색은 1:1 로 옮김 (그룹에서 물으면 검색 내역이 다 보임)
 KEEP_OPEN: set[str] = set()
 
-# 자료검색 탭 고정 안내문 (닫힌 탭이라도 봇은 관리자라 쓸 수 있음)
 def _guide() -> str:
     name = (settings.assistant_bot_username or "").lstrip("@")
     where = (f'<a href="https://t.me/{name}">@{name}</a>' if name
@@ -49,7 +41,7 @@ def _guide() -> str:
         "<i>주고받은 내용은 본인만 볼 수 있습니다.</i>"
     )
 
-# 이미 원하는 상태일 때 오는 응답들 (실패 아님)
+# 이미 원하는 상태. 실패 아님
 _ALREADY = ("TOPIC_CLOSED", "TOPIC_NOT_MODIFIED", "already", "TOPIC_ID_INVALID")
 
 
@@ -62,7 +54,6 @@ async def _call(client: httpx.AsyncClient, method: str, **payload) -> tuple[bool
 
 
 async def _check_rights(client: httpx.AsyncClient) -> bool:
-    """봇이 닫힌 토픽에 쓸 수 있는 권한인지 확인."""
     me = (await client.get(f"{API}/getMe", timeout=15)).json()
     bot_id = me.get("result", {}).get("id")
     if not bot_id:
@@ -105,7 +96,6 @@ async def run(unlock: bool, dry_run: bool) -> None:
                   f"먼저 python setup_topics.py 를 실행하세요.")
             return
 
-        # 닫을 탭 / 열 탭 분류
         to_close, to_open = [], []
         for name, tid in sorted(mapping.items()):
             if unlock or name in KEEP_OPEN:
@@ -138,7 +128,7 @@ async def run(unlock: bool, dry_run: bool) -> None:
             if not ok and not any(a in why for a in _ALREADY):
                 print(f"      실패: {why}")
 
-        # General 탭은 topics.json 에 없음 (텔레그램 기본 탭). 전용 메서드로 같이 닫음
+        # General 은 topics.json 에 없음. 전용 메서드 필요
         method = "reopenGeneralForumTopic" if unlock else "closeGeneralForumTopic"
         print(f"  {'🔓 열기' if unlock else '🔒 닫기'}  General (기본 탭)")
         if not dry_run:
@@ -147,7 +137,6 @@ async def run(unlock: bool, dry_run: bool) -> None:
             if not ok and not any(a in why for a in _ALREADY):
                 print(f"      실패: {why}")
 
-        # 자료검색 탭에 안내문 올리고 고정
         guide_tid = mapping.get("자료검색")
         if guide_tid and not unlock and not dry_run:
             r = await client.post(f"{API}/sendMessage", json={

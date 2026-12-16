@@ -1,22 +1,14 @@
-"""발행 이력에서 음차 표기 변형 후보 추출.
+"""발행 이력에서 음차 표기 변형 후보 추출 (glossary.TERMS 등록용)
 
     python tools/find_variants.py                  # 상위 60쌍
     python tools/find_variants.py --top 150 --sim 0.4
 
-glossary.TERMS 추가할 때 사용. 출력은 후보일 뿐이라 사람이 확인하고 직접 등록할 것.
-NOTE: 자동 병합 금지. 아래처럼 서로 다른 대상도 유사쌍으로 나옴
+후보일 뿐. 자동 병합 금지, 아래처럼 다른 대상도 유사쌍으로 나옴
     스트라이프(Stripe) / 스트라이브(Strive) / 스트라이드(Stride)
     통화감독청(미국 OCC) / 통화청(싱가포르 MAS)
     익스플로잇(exploit) / 익스플로러(explorer)
     리스테이킹 / 언스테이킹 / 재스테이킹
     하드월렛 / 콜드월렛
-
-glossary 에 이미 등록된 쌍은 출력 안 함.
-
-방법:
-    헤드라인에서 4글자 이상 한글 단어 수집, 조사 제거 후 글자 2-gram 자카드로 유사쌍 탐색.
-    외래어성 음절(르, 스, 트, 드, 캄, 댐 등) 포함 단어만 대상 (순한글끼리는 음차 변형 아님).
-    포함 관계 쌍(스테이블코인 / 스테이블코인법)은 복합어라 제외.
 """
 
 import argparse
@@ -36,7 +28,7 @@ _TAIL = re.compile(
     r"(으로서|에서는|으로는|이라는|에게서|으로|에서|에게|과의|와의|이라|라는|까지|부터"
     r"|에도|이나|만을|들을|들이|들은|의|를|을|이|가|은|는|도|로|와|과|에|만|나|서)$"
 )
-# 외래어 음차에 자주 나오는 음절 (하나라도 있어야 후보)
+# 순한글끼리는 음차 변형 아니라서 이 음절 하나는 있어야 후보
 _FOREIGNISH = re.compile(r"[랩럽롭립랜런론룬르러라로루리스트티드프브크큰컨캄캠댐덤담탐텀펙팩]")
 
 
@@ -76,9 +68,9 @@ def main() -> None:
     for a, b in combinations(words, 2):
         if abs(len(a) - len(b)) > 2:
             continue
-        if a in b or b in a:            # 복합어라 스킵
+        if a in b or b in a:            # 복합어 (스테이블코인/스테이블코인법)
             continue
-        if a in known and b in known:   # 이미 처리한 쌍
+        if a in known and b in known:
             continue
         s = _sim(a, b)
         if s >= args.sim:

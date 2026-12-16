@@ -1,13 +1,11 @@
 #!/usr/bin/env python3
-"""일일 발행량/한도/필터 실적 측정 후 리포트 파일 저장.
+"""일일 발행량/한도/가격필터 측정 -> reports/YYYY-MM-DD.md
 
-맥 launchd 로 정해진 시각에 실행 (클로드 세션과 별개). 결과는 reports/YYYY-MM-DD.md.
-NOTE: 2026-09-04 발행 범위를 규제 중심으로 바꾸고 가격 필터 추가함. 그 효과 측정용.
-    클로드 세션 예약은 터미널 닫히면 사라져서 launchd 로 돌림.
-읽기 전용 (봇 코드, 상태 안 건드림).
+2026-09-04 규제 중심 개편 + 가격 필터 효과 측정용. 읽기 전용.
+맥 launchd 로 돌림 (세션 예약은 터미널 닫으면 사라짐).
 
-    python3 tools/measure_daily.py           # 오늘 기준으로 재고 파일로 남긴다
-    python3 tools/measure_daily.py --stdout  # 파일 대신 화면에 출력
+    python3 tools/measure_daily.py
+    python3 tools/measure_daily.py --stdout
 """
 import datetime
 import os
@@ -26,7 +24,7 @@ BOTS = [
 ]
 REPORT_BOT = ROOT / "crypto-news-report"
 
-# 변경 전 기준선 (2026-09-03 측정값)
+# 2026-09-03 측정값
 BASELINE = {"한국어판": 357, "영문판": 273}
 PREDICTED = {"한국어판": 214, "영문판": 156}
 
@@ -36,7 +34,7 @@ def sh(*args, cwd):
 
 
 def pull_db(repo: pathlib.Path) -> pathlib.Path | None:
-    """원격 DB 를 /tmp 로 받아옴 (로컬 작업물은 안 건드림)."""
+    # 로컬 작업물 안 건드리게 /tmp 로
     sh("git", "fetch", "-q", "origin", cwd=repo)
     dest = pathlib.Path("/tmp") / f"measure_{repo.name}.sqlite3"
     out = subprocess.run(["git", "show", "origin/main:botstate.sqlite3"],
@@ -58,7 +56,7 @@ def publishes(db: pathlib.Path, day: datetime.date):
 
 
 def quota(repo: pathlib.Path) -> str:
-    """7개 모델 중 사용 가능한 개수 (모델당 1회 호출)."""
+    # 모델당 1회씩 실제 호출함
     code = (
         "import re, sys\n"
         "from google import genai\n"
@@ -87,7 +85,6 @@ def quota(repo: pathlib.Path) -> str:
 
 
 def price_filter_rate(repo: pathlib.Path, db: pathlib.Path, day: datetime.date) -> str:
-    """해당일 발행분 중 가격 필터에 걸리는 비율 (모델 호출 없음)."""
     code = (
         "import sqlite3, datetime, sys\n"
         "import prefilter\n"

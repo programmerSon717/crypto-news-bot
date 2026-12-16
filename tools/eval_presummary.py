@@ -1,26 +1,17 @@
-"""요약 전 중복 차단 시뮬레이션 (호출 절감량 / 뉴스 유실량 측정).
+"""요약 전 중복 차단 시뮬레이션 (호출 절감 / 유실 측정)
 
     python tools/eval_presummary.py --db botstate.sqlite3 --days 14
 
-배경:
-    eventdup 판정(RULES 10-6)은 요약 후 한국어 헤드라인끼리 비교라 호출은 이미 쓴 상태.
-    같은 사건 6건 들어오면 6번 요약하고 5번 버림.
-    요약 전에 자르려면 원문 제목(영/중/일)으로 판정해야 해서 한국어와 겹치는 단어가 적음.
-    고유명사는 glossary.canonicalize 가 한글 표준으로 바꿔줘서 언어 달라도 남음.
+eventdup 은 요약 후 판정이라 호출은 이미 쓴 상태. 같은 사건 6건이면 6번 요약하고 5번 버림.
+요약 전에 자르려면 원문 제목(영/중/일)끼리 봐야 함. 고유명사는 glossary.canonicalize 로 한글 표준화돼서 겹침.
 
-    Chainlink launches CCIP 2.0 to give apps more control   (CoinDesk, 영어)
-    Chainlink 发布 CCIP 2.0，允许企业添加自定义安全检查       (PANews, 중국어)
-    チェーンリンク「CCIP 2.0」公開                           (CoinPost, 일본어)
+    Chainlink launches CCIP 2.0 to give apps more control   (CoinDesk)
+    Chainlink 发布 CCIP 2.0，允许企业添加自定义安全检查       (PANews)
+    チェーンリンク「CCIP 2.0」公開                           (CoinPost)
     => 전부 {체인링크, CCIP} 공유
 
-NOTE: 요약 후 판정은 틀려도 중복으로 안 내보내는 정도지만, 요약 전 판정은 기사를 아예 안 읽고 버림.
-    그래서 핵심 지표는 절감률 말고 유실률
-    (유실: 실제 발행됐던 기사를 중복으로 잘못 자른 비율). 0 에 가깝지 않으면 쓰면 안 됨.
-
-방법:
-    seen(원문 제목)과 published(발행 헤드라인)는 같은 키 사용.
-    시간순 재생하면서 각 수집 항목이 그 시점까지 발행된 글과 같은 사건인지 확인.
-    같으면 요약 안 함으로 카운트, 그 항목이 실제 발행됐던 거면 유실로 카운트.
+주의: 요약 전 판정은 기사를 아예 안 읽고 버림. 절감률보다 유실률(실제 발행됐던 걸 자른 비율)이 중요.
+유실률 0 근처 아니면 쓰지 말 것.
 """
 
 import argparse
@@ -34,18 +25,14 @@ import sqlite3  # noqa: E402
 
 import eventdup  # noqa: E402
 
-# 원문 제목 vs 한국어 헤드라인은 겹치는 단어가 적어서
-# 같은 언어용 MIN_SHARED(3) 쓰면 아무것도 안 걸림
+# 원문 vs 한국어는 겹치는 단어가 적음. MIN_SHARED(3) 쓰면 아무것도 안 걸림
 MIN_SHARED_CROSS = 2
-# 공유 단어 중 최소 하나는 이 이상 희귀해야 함 (흔한 단어 둘로 자르면 안 됨)
-# weight = log((N+1)/(df+1))+1, 6.0 은 발행 이력 약 0.7% 이하에 나온 단어
+# 흔한 단어 둘로 자르면 안 됨. 6.0 = 발행 이력 약 0.7% 이하 등장
 MIN_RARE_WEIGHT = 6.0
-# 발행 글 비교 윈도우 (시간)
 WINDOW_HOURS = 36
 
 
 def crosslang_same(title: str, published_title: str) -> tuple[bool, float]:
-    """원문 제목과 발행 헤드라인이 같은 사건인지 판정."""
     ta = eventdup.tokens(title)
     tb = eventdup.tokens(published_title)
     shared = (ta & tb) - eventdup.TEMPLATE_WORDS
@@ -69,7 +56,6 @@ def main() -> None:
         h for (h,) in con.execute(
             "SELECT headline FROM published WHERE headline IS NOT NULL"))
 
-    # 수집 전체(원문 제목) + 발행된 건의 한국어 헤드라인/탭
     rows = con.execute(
         """SELECT s.published_at, s.title, p.headline, p.category
            FROM seen s LEFT JOIN published p ON p.key = s.key
@@ -101,7 +87,7 @@ def main() -> None:
         if hit:
             saved += 1
             if headline:
-                # 요약 후 판정(eventdup)에서도 어차피 중복이었을 거면 유실 아님 (호출만 절약)
+                # 요약 후 판정에서도 중복이었을 거면 유실 아님
                 already_dup = eventdup.find_covered(headline, [h for _t, h in window])
                 if already_dup:
                     dup_ok += 1

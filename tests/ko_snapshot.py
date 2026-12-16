@@ -1,10 +1,9 @@
-"""한국어판 출력 스냅샷 테스트. 영문판 작업이 한국어판에 영향 없는지 확인용.
+"""한국어판 출력 스냅샷. 영문판 작업하다 한국어판 깨뜨리는지 확인용
 
-  venv/bin/python tests/ko_snapshot.py --save     지문 새로 뜨기 (작업 시작 전에 한 번)
-  venv/bin/python tests/ko_snapshot.py            지문과 대조 (변경할 때마다)
+  venv/bin/python tests/ko_snapshot.py --save     작업 전에 한 번
+  venv/bin/python tests/ko_snapshot.py
 
-실제 발행 글 기준 대조. 모델 호출, 네트워크 없음.
-렌더 결과가 한 글자라도 다르면 실패.
+모델 호출/네트워크 없음. 렌더 결과 한 글자라도 다르면 실패
 """
 import hashlib
 import json
@@ -17,8 +16,6 @@ sys.path.insert(0, ROOT)
 sys.path.insert(0, os.path.join(ROOT, "tests"))
 SNAP = os.path.join(ROOT, "tests", "ko_snapshot.json")
 
-# 렌더 분기 전부 타도록 고른 샘플
-# (탭별 해시태그, 출처 매체명 정리, 업데이트 블록, 펭귄 코멘트)
 SAMPLE_SQL = """
     SELECT category, headline, lede, text, source_url
     FROM published
@@ -33,23 +30,20 @@ def cases():
 
 
 def fingerprint():
-    """저장된 발행 본문(text) + 렌더 부품 해시."""
     import publisher
     import topics
 
     out = {"tabs": {}, "labels": {}, "tags": {}, "rows": [], "render": {}}
 
-    # 탭 표시 이름, 해시태그 (언어 분기 시작 지점)
     for key, (name, _color) in topics.CATEGORIES.items():
         out["tabs"][key] = name
         out["tags"][key] = publisher._tab_tag(key)
 
-    # 출처 매체명 정리 규칙
     for raw in ("규제:미국(Bloomberg.com)", "CoinPost(일본)", "블록미디어",
                 "Cointelegraph", "규제:한국(Decenter)", ""):
         out["labels"][raw] = publisher.source_label(raw)
 
-    # 렌더 결과 (저장 본문만으론 render() 변경을 못 잡음)
+    # 저장 본문만으론 render() 변경을 못 잡음
     from fixtures import CASES
     for name, url, data in CASES:
         out["render"][name] = hashlib.sha256(
@@ -60,7 +54,6 @@ def fingerprint():
         out["rows"].append({
             "headline": headline,
             "category": category,
-            # 발행 원문 해시 (바뀌면 독자가 보는 글이 바뀐 것)
             "text_sha": hashlib.sha256((text or "").encode()).hexdigest()[:16],
             "len": len(text or ""),
         })

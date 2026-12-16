@@ -1,4 +1,4 @@
-"""렌더 회귀 테스트용 샘플 (render() 분기 전부 커버)."""
+"""render() 분기 커버용 샘플. 케이스 빼면 ko_snapshot 이 못 잡음"""
 
 CASES = [
     ("보통 기사", "https://www.blockmedia.co.kr/archives/1?utm_source=rss", {

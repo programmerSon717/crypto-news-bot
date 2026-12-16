@@ -1,11 +1,7 @@
-"""발행된 글(HTML)을 부품 단위로 다시 파싱.
+"""발행된 HTML 역파싱 (publisher.render 포맷 기준)
 
-영문판 만들 때 원 기사 재수집 대신 한국어판 발행 결과물을 재료로 씀.
-  - 옛 URL 은 상당수 죽었거나 유료화됨
-  - 이미 확인된 내용이라 사실관계 검증돼 있음
-  - 요약 두 번 안 하니 무료 한도 절약
-
-publisher.render 포맷이 규칙적이라 역파싱 가능.
+영문판 재료용. 옛 URL 은 죽었거나 유료화된 게 많고, 요약 두 번 하면 무료 한도 낭비라서.
+render 포맷 바꾸면 여기도 같이 고칠 것.
 """
 import html as _html
 import re
@@ -18,12 +14,6 @@ def _plain(s: str) -> str:
 
 
 def parse(text: str) -> dict | None:
-    """발행 원문을 dict 로 파싱.
-
-    Returns:
-        {headline, header_emoji, lede, section_title, bullets,
-        comment, update_note, context, impact, watch, hashtags}
-    """
     if not text:
         return None
     out: dict = {"bullets": [], "hashtags": []}
@@ -55,7 +45,7 @@ def parse(text: str) -> dict | None:
     if m:
         out["update_note"] = _plain(m.group(1))
 
-    # 원 게시물 인용(트위터 캡처 경로)
+    # 트위터 캡처 경로
     for i, m in enumerate(re.finditer(r"<blockquote expandable>(.*?)</blockquote>", text, re.S)):
         out["origin_text" if i == 0 else "origin_text_ko"] = _plain(m.group(1))
 
@@ -71,7 +61,6 @@ def parse(text: str) -> dict | None:
 
 
 def missing(d: dict) -> list[str]:
-    """빠진 필수 필드 목록."""
     need = ("headline", "lede", "comment")
     out = [k for k in need if not d.get(k)]
     if not d.get("bullets"):

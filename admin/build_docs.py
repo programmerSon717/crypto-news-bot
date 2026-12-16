@@ -1,11 +1,6 @@
-"""공개 웹페이지(docs/) 생성. GitHub Pages 로 서비스.
+"""docs/handoff.json 생성 (GitHub Pages 용)
 
-NOTE: Claude 아티팩트 링크는 만든 사람 계정에 묶여서 남이 못 엶. public 리포 Pages 사용.
-
-생성 파일:
-  index.html    상태판 (status.json / history.jsonl 을 같은 출처에서 읽음)
-  handoff.html  인수인계 문서 역할별 분류본
-  handoff.json  위 문서 원본 데이터
+아티팩트 링크는 만든 사람 계정에 묶여서 남이 못 엶. 그래서 public 리포 Pages.
 """
 import json
 import os
@@ -15,8 +10,7 @@ HERE = os.path.dirname(os.path.abspath(__file__))
 ROOT = os.path.dirname(HERE)
 DOCS = os.path.join(ROOT, "docs")
 
-# 문서 역할 분류 (파일 순서 말고 찾는 목적 순)
-# 값은 HANDOFF.md 절 번호. 하위 절(5-1 등)은 앞자리 기준으로 같은 역할
+# 값은 HANDOFF.md 절 번호. 5-1 같은 하위 절은 앞자리로 묶임
 ROLES = [
     ("지금 상태",   "무슨 일이 있었고 지금 어떤 상태인가",       {"0", "2"}),
     ("남은 일",     "다음 세션이 이어서 할 것 · 승인 대기",      {"10"}),
@@ -47,11 +41,7 @@ def split_sections(md: str, source: str) -> list[dict]:
 
 
 def assign_role(sec: dict) -> str:
-    """절 번호로 역할 결정.
-
-    NOTE: 제목 문자열 매칭은 이름 조금만 바꿔도 깨져서 번호 사용.
-    하위 절(5-1. 긴급 레인)은 앞자리로 부모와 묶임.
-    """
+    # 제목 문자열 매칭은 이름 바꾸면 깨져서 번호로
     if sec["source"] == "RULES.md":
         return "절대 규칙"
     m = re.match(r"(\d+)", sec["title"])
@@ -70,8 +60,7 @@ def build_handoff() -> dict:
         path = os.path.join(ROOT, name)
         if os.path.exists(path):
             secs += split_sections(open(path, encoding="utf-8").read(), name)
-    # 번호 없는 하위 절(### 발행 포맷 등)은 바로 위 절 역할 상속
-    # (안 하면 대부분 '그 밖에'로 빠져서 목차가 의미 없어짐)
+    # 번호 없는 ### 는 위 절 역할 상속. 안 하면 전부 '그 밖에'로 빠짐
     grouped, carried = {}, "그 밖에"
     for s in secs:
         role = assign_role(s)

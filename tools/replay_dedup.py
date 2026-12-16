@@ -1,14 +1,10 @@
-"""발행 이력을 새 중복 판정으로 재생해서 차단 건수 집계.
+"""발행 이력을 eventdup 으로 재생해서 차단 건수 집계 (효과 측정용, 문턱 검증은 eval_dedup)
 
     python tools/replay_dedup.py --db botstate.sqlite3
     python tools/replay_dedup.py --days 7 --show 30
 
-eval_dedup.py 는 문턱 검증용, 이건 효과 측정용.
-발행 글을 시간순으로 다시 돌리면서 main.process_items 와 같은 방식으로 판정
-(통과한 글만 비교 대상에 누적, SKIP_CATEGORIES 동일 적용).
-
-NOTE: 결과는 하한값. 재생은 발행된 글만 보고, 실제 운영에선 모델 쪽 판정(이력 창 10 -> 120)도 추가로 걸림.
-NOTE: IDF 는 전체 이력으로 학습. 재생 구간만 쓰면 그 구간에 자주 나온 사건 이름이 흔한 단어 취급돼서 판정이 둔해짐.
+결과는 하한값. 운영에선 모델 쪽 판정도 추가로 걸림.
+IDF 는 전체 이력으로 학습할 것. 재생 구간만 쓰면 그 구간 사건 이름이 흔한 단어 취급됨.
 """
 
 import argparse
@@ -21,7 +17,7 @@ sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 
 import eventdup  # noqa: E402
 
-# main.process_items 와 같은 값 유지할 것 (다르면 측정 의미 없음)
+# main.process_items 와 같은 값 유지. 다르면 측정 의미 없음
 WINDOW_HOURS = int(os.getenv("DEDUP_CODE_HOURS", "36"))
 WINDOW_LIMIT = int(os.getenv("DEDUP_CODE_LIMIT", "500"))
 
@@ -49,7 +45,6 @@ def main() -> None:
         print("재생할 발행 이력이 없다.")
         return
 
-    # (발행시각, 헤드라인) 롤링 윈도우, 실제 코드와 동일하게
     window: list[tuple[float, str]] = []
     blocked: list[tuple[str, str, str, float]] = []
     kept_by_tab: Counter = Counter()
@@ -60,7 +55,6 @@ def main() -> None:
         if eventdup.skip(cat):
             kept_by_tab[cat] += 1
             continue
-        # 오래된 항목 제거
         cutoff = ts - WINDOW_HOURS * 3600
         window = [(t, h) for t, h in window if t >= cutoff][-WINDOW_LIMIT:]
 
@@ -68,7 +62,6 @@ def main() -> None:
         if hit:
             blocked.append((cat, head, hit[0], hit[1]))
             blocked_by_tab[cat] += 1
-            # 막힌 글은 발행 안 되니 윈도우에 안 넣음
             continue
         kept_by_tab[cat] += 1
         window.append((ts, head))
