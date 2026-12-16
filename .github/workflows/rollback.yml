@@ -1,19 +1,14 @@
 name: rollback
 
-# 어드민 페이지 되돌리기 버튼용 워크플로
+# 어드민 되돌리기 버튼용. 루프 취소 -> 코드만 대상 커밋으로 -> push 로 봇 재시작
+# 결과는 main 위 새 커밋이라 최신 복귀도 같은 버튼으로 됨
 #
-# 1. 돌고 있는 봇 루프 취소 (안 하면 옛 코드가 5시간 30분 더 돎)
-# 2. 작업트리를 지정 커밋과 동일하게 (아래 제외 목록은 빼고)
-# 3. main 에 커밋/푸시, push 트리거로 봇 재시작
-#
-# 봇 로직만 되돌림. 아래는 제외:
-#   botstate.sqlite3      되돌리면 발행했던 뉴스를 처음부터 다시 발행함
-#   topics.json           탭 thread_id 캐시. 되돌리면 텔레그램 탭 중복 생성
-#   docs/, admin/         상태판, 도구. 되돌리면 이 버튼이 사라져서 다시 최신으로 못 감
-#   HANDOFF.md, RULES.md  문서라 되돌릴 필요 없음
-#   이 파일               지우면 다시 못 부름
-#
-# 결과는 main 위의 새 커밋. 이력이 앞으로만 쌓이니 최신 복귀도 같은 버튼으로 가능
+# 제외 목록 (admin/snapshot.py PRESERVED 와 맞출 것):
+#   botstate.sqlite3      되돌리면 발행했던 뉴스 전부 재발행
+#   topics.json           되돌리면 텔레그램 탭 중복 생성
+#   docs/, admin/         되돌리면 이 버튼이 사라짐
+#   HANDOFF.md, RULES.md
+#   이 파일
 
 on:
   workflow_dispatch:
@@ -26,7 +21,7 @@ on:
         required: false
         default: ""
 
-# NOTE: 봇 루프와 그룹 분리. 같은 그룹이면 5시간 30분 루프 뒤에 줄 서서 몇 시간 기다림
+# 봇과 같은 그룹이면 5시간 반 루프 뒤에 줄 섬
 concurrency:
   group: rollback
   cancel-in-progress: false
@@ -43,7 +38,7 @@ jobs:
         uses: actions/checkout@v4
         with:
           fetch-depth: 0
-          # NOTE: GITHUB_TOKEN 으로 푸시하면 다른 워크플로가 안 뜸. 봇 자동 재시작 때문에 PAT 사용
+          # GITHUB_TOKEN 푸시로는 봇이 안 뜸. PAT 필수
           token: ${{ secrets.WORKFLOW_PAT }}
 
       - name: 대상 커밋 확인
@@ -56,7 +51,7 @@ jobs:
             echo "::error::그런 커밋이 없다: ${TARGET}"
             exit 1
           fi
-          # main 이력에 있는 커밋만 허용 (아무 SHA 나 받으면 임의 코드 배포 가능)
+          # 아무 SHA 나 받으면 임의 코드 배포됨
           if ! git merge-base --is-ancestor "$TARGET" origin/main; then
             echo "::error::main 이력에 없는 커밋이다: ${TARGET}"
             exit 1
@@ -88,10 +83,9 @@ jobs:
           set -euo pipefail
           CUR=$(git rev-parse HEAD)
 
-          # 작업트리를 대상 커밋과 동일하게 (이후 추가된 파일은 삭제, 삭제된 파일은 복원)
           git read-tree -u --reset "$TARGET"
 
-          # 상태/도구/문서는 현재 버전으로 다시 덮어씀
+          # 위 제외 목록과 동일하게 유지
           for p in botstate.sqlite3 topics.json docs admin HANDOFF.md RULES.md .github/workflows/rollback.yml; do
             git checkout "$CUR" -- "$p" 2>/dev/null || true
           done
@@ -117,8 +111,8 @@ jobs:
           git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
           git add -A
           SHORT=${TARGET:0:7}
-          # NOTE: 커밋 메시지는 파일로 전달. run 블록에서 heredoc 쓰면 본문이 열 0 에서 시작해 YAML 깨짐
-          # NOTE: 메시지에 skip 표시 넣지 말 것 (봇이 다시 떠야 함)
+          # heredoc 쓰면 열 0 에서 시작해서 YAML 깨짐. 파일로 넘김
+          # skip ci 넣지 말 것 (봇이 다시 떠야 함)
           {
             echo "revert: ${WHEN} 버전(${SHORT})으로 되돌림"
             echo ""
@@ -129,12 +123,12 @@ jobs:
           } > /tmp/rollback-msg.txt
           git commit -F /tmp/rollback-msg.txt
 
-          # 루프가 취소되면서 상태 커밋했을 수 있어서 재시도
+          # 루프가 취소되면서 상태 커밋했을 수 있음
           for i in 1 2 3 4 5; do
             if git push origin main; then echo "푸시 완료"; exit 0; fi
             echo "푸시 거절 — 원격을 다시 받아 재시도 ($i/5)"
             git fetch origin main
-            # 코드는 로컬 기준, DB 는 루프가 방금 저장한 원격이 최신
+            # 코드는 로컬, DB 는 원격이 최신
             if ! git rebase origin/main -X theirs; then
               git rebase --abort || true
               sleep 5

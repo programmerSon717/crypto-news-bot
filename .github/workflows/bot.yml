@@ -2,17 +2,13 @@ name: crypto-news-bot
 
 on:
   schedule:
-    # 30분마다 루프 재시작 (폴링 주기 아님, 폴링은 job 안에서 돎)
-    # NOTE: 무료 티어 cron 은 best-effort. "*/10" 걸어도 하루 6~32회, 간격 중앙값 42분(최대 11시간)이었음
-    # NOTE: 3시간으로 했다가 체인 끊긴 뒤 3시간 정지 사고 남. 지연 감안해서 30분 유지
-    # :00, :30 은 예약이 몰려서 9분/39분으로 비켜 잡음
-    # 루프 도는 중 들어온 예약은 다음 예약에 밀려 cancelled 로 남음 (대기열 1개라서). 정상임
+    # 루프 재시작용 (폴링 주기 아님). 무료 cron 은 best-effort라 */10 걸어도 간격 중앙값 42분
+    # 3시간으로 늘렸다가 체인 끊기고 3시간 멈춤. 30분 유지
+    # :00/:30 은 몰려서 9/39. 루프 중 들어온 예약이 cancelled 로 남는 건 정상
     - cron: "9,39 * * * *"
 
-  # push 하면 바로 루프 시작 (cron 안 기다림)
-  # NOTE: 예약 실행이 정시에 안 와서("9,39" 걸어도 안 옴) 체인 끊기면 수동 Run workflow 해야 했음.
-  #       push 는 즉시 발화하니 부팅용으로 씀
-  # 발행 이력 커밋엔 "[skip ci]" 붙어 있어서 자기 자신 재실행 안 됨
+  # 부팅용. cron 은 정시에 안 와서 push 로 바로 띄움
+  # 발행 이력 커밋은 [skip ci] 라 자기 재실행 안 됨. 빼면 무한 루프
   push:
     branches: [main]
 
@@ -24,8 +20,7 @@ on:
         default: poll
         options: [poll, digest]
 
-# 동시 실행 시 상태 DB(botstate.sqlite3) 꼬임 방지용 직렬화
-# cancel-in-progress: false 라 루프 중 들어온 예약은 대기했다가 끝나면 바로 이어받음 (연속 가동)
+# botstate.sqlite3 꼬임 방지. cancel-in-progress 는 false 유지 (대기 중인 실행이 이어받음)
 concurrency:
   group: crypto-news-bot
   cancel-in-progress: false
@@ -36,7 +31,7 @@ permissions:
 jobs:
   poll:
     runs-on: ubuntu-latest
-    # job 상한 6시간. 루프는 5시간 30분 돌고 자체 종료 (LOOP_SECONDS)
+    # 6시간 상한 전에 LOOP_SECONDS(5h30m)로 자체 종료
     timeout-minutes: 350
     steps:
       - uses: actions/checkout@v4
@@ -55,50 +50,32 @@ jobs:
           TELEGRAM_CHANNEL_ID: ${{ secrets.TELEGRAM_CHANNEL_ID }}
           GEMINI_API_KEY: ${{ secrets.GEMINI_API_KEY }}
           GEMINI_MODEL: ${{ vars.GEMINI_MODEL || 'gemini-3.1-flash-lite' }}
-          # 자료검색 탭 전용 키. 없으면 위 키 공용 (발행 한도 같이 깎임)
+          # 없으면 위 키 공용 (발행 한도 같이 깎임)
           GEMINI_SEARCH_API_KEY: ${{ secrets.GEMINI_SEARCH_API_KEY }}
-          # 자료검색 전용 봇. 없으면 발행 봇 사용
           ASSISTANT_BOT_TOKEN: ${{ secrets.ASSISTANT_BOT_TOKEN }}
           ASSISTANT_BOT_USERNAME: ${{ vars.ASSISTANT_BOT_USERNAME }}
-          # 기본 3
-          # NOTE: 4로 올리면 토큰화 주식 거래량, 온체인 출금 같은 시장 뉴스도 잘림 (유효 20건 중 발행 1건)
-          #       범위는 중요도 말고 주제로 거름 (prompts 의 '크립토 관련성' 절)
+          # 4로 올리면 시장 뉴스까지 잘림 (20건 중 1건). 범위는 prompts 쪽 주제로 거름
           MIN_IMPORTANCE: ${{ vars.MIN_IMPORTANCE || '3' }}
           POLICY_MIN_IMPORTANCE: ${{ vars.POLICY_MIN_IMPORTANCE || '3' }}
-          # 최신 기사만 발행 (과거 기사 제외)
           MAX_AGE_HOURS: ${{ vars.MAX_AGE_HOURS || '12' }}
           USE_TOPICS: "true"
-          # 토큰포스트/PANews 비크립토 기사 차단 여부
-          # 1(기본): 기록만 하고 통과, docs/prefilter_audit.jsonl 에 쌓임
-          # 0: 실제 차단. 로그 확인 후에 바꿀 것
-          # (Settings > Secrets and variables > Actions > Variables)
+          # 1: 기록만 (docs/prefilter_audit.jsonl), 0: 실제 차단. 로그 보고 바꿀 것
           PREFILTER_AUDIT_ONLY: ${{ vars.PREFILTER_AUDIT_ONLY || '1' }}
 
-          # 폴링 1회 시간 상한(초). 1회 요약 상한도 이걸로 정해짐
-          # (요약에 60% 사용, 12건/분 스로틀 => 120*0.6/5 = 14건)
-          # 실제 상한은 Gemini 무료 일일 한도 560건
-          # NOTE: 120 -> 60 (2026-08-29). 시간당 38.5건(전체 스윕 36 + 긴급 2.5) 소비해서
-          #       560건을 14.5시간에 다 쓰고 16:00 리셋까지 9시간 30분 공백. 회당 7건이면 24시간 분산.
-          #       하루 총량은 한도가 정하고 요약분의 15~20%만 발행되니 발행량은 안 줄어듦
-          # NOTE: 60 -> 150 (2026-08-29). 한도 걸린 모델은 최소 60초 쉬는데 예산 60초면
-          #       한 폴링에서 아무것도 못 함 (로그상 7건 중 1건 통과).
-          #       150 이면 쉬는 동안 다른 모델로 넘어가서 처리 (상한 18건/회)
-          # 빨리 몰아 받으려면 올리고, 길게 분산하려면 낮춤
+          # 폴링 1회 상한(초). 회당 요약 건수도 이걸로 정해짐. 진짜 상한은 무료 일일 한도 560건
+          # 60 이면 한도 걸린 모델 60초 쉬는 동안 아무것도 못 함 (2026-08-29). 150 유지
           RUN_BUDGET_SEC: ${{ vars.RUN_BUDGET_SEC || '150' }}
 
-          # 전체 스윕 간격(초). 소스 60여 곳이라 너무 짧으면 차단당함
+          # 소스 60여 곳이라 너무 짧으면 차단당함
           POLL_INTERVAL_SEC: ${{ vars.POLL_INTERVAL_SEC || '1200' }}
-          # 긴급 레인 간격(초). 지표 발표/FOMC/잭슨홀은 늦으면 의미 없어서 따로 짧게 돎 (소스 3곳)
+          # 긴급 레인 (지표/FOMC, 소스 3곳)
           URGENT_INTERVAL_SEC: ${{ vars.URGENT_INTERVAL_SEC || '300' }}
-          # Trading Economics 지표 중요도 하한(1~3), 1=전부
-          # Global Macro 탭 시끄러우면 2로 (하루 53건 -> 10건 내외)
+          # Global Macro 시끄러우면 2 (하루 53건 -> 10건 내외)
           TE_MIN_IMPORTANCE: ${{ vars.TE_MIN_IMPORTANCE || '1' }}
-          # 경제 캘린더(지표 숫자)용
-          # 중요도 2 이상 + 지정 지표 = 평일 약 10건/일. 1로 내리면 30건 넘음
+          # 1로 내리면 하루 30건 넘음
           TE_CAL_MIN_IMPORTANCE: ${{ vars.TE_CAL_MIN_IMPORTANCE || '2' }}
-          # 발표 후 N분 이내만 수집 (지난 이벤트 뒤늦게 긁는 것 방지)
           TE_CAL_FRESH_MIN: ${{ vars.TE_CAL_FRESH_MIN || '45' }}
-          # 루프 총 가동 시간(초). 5시간 30분, job 타임아웃(350분) 전에 자체 종료
+          # timeout-minutes(350) 보다 짧아야 함
           LOOP_SECONDS: ${{ vars.LOOP_SECONDS || '19800' }}
         run: |
           set -u
@@ -106,16 +83,12 @@ jobs:
           git config user.name  "github-actions[bot]"
           git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
 
-          # 발행분은 매 폴링마다 바로 커밋
-          # NOTE: job 이 중간에 취소돼도 기록이 남아야 다음 실행에서 중복 발행 안 함
-          # 발행 없으면 커밋 생략 (레포 용량 관리)
-          # 총괄 브리핑 나간 회차 표시용 플래그 파일 (다이제스트 단계에서 생성)
+          # 매 폴링마다 커밋. 중간 취소돼도 기록 남아야 중복 발행 안 함
+          # 플래그는 브리핑 나간 회차 표시용
           DIGEST_FLAG=/tmp/digest_published
 
           save_state() {
-            # 브리핑 나간 회차만 사람 계정으로 커밋 (기여 그래프용)
-            # 폴링 커밋까지 사람 이름이면 하루 70여 건이라 실제 작업이 묻힘
-            # 작성자는 git log 문자열일 뿐이라 발행/폴링 동작과는 무관
+            # 브리핑 회차만 사람 계정 (기여 그래프용). 동작과는 무관
             if [[ -f "$DIGEST_FLAG" ]]; then
               git config user.name  "programmerSon717"
               git config user.email "73008892+programmerSon717@users.noreply.github.com"
@@ -132,8 +105,7 @@ jobs:
             fi
             git add botstate.sqlite3 docs
             git commit -q -m "$MSG"
-            # NOTE: rebase 가 중간에 멈추면 .git 이 rebase 상태로 남아서 이후 commit 이 전부 실패함.
-            #       5시간 반 동안 16회 도는 루프라 꼭 abort 로 복구
+            # rebase 멈춘 채 두면 이후 commit 전부 실패. abort 빼지 말 것
             if ! git pull -q --rebase --autostash; then
               git rebase --abort 2>/dev/null || true
               echo "  [상태] rebase 실패 — 되돌리고 다음 회차에 재시도"
@@ -152,15 +124,12 @@ jobs:
             ROUND=$(( ROUND + 1 ))
             echo "::group::폴링 #${ROUND}  ($(TZ=Asia/Seoul date '+%m-%d %H:%M KST'))"
 
-            # 폴링 1회. 실패해도 루프는 계속 (다음 회차에서 이어받음)
             python main.py --once || echo "  [경고] 폴링 실패 — 다음 회차로 넘어간다"
 
-            # 시간별 다이제스트 (KST 매시 첫 회차만)
-            # 중복은 digest_log 가 막지만 모델 호출 줄이려고 여기서도 체크
+            # 매시 첫 회차만. 중복은 digest_log 가 막지만 호출 아끼려고
             MIN=$(TZ=Asia/Seoul date +%-M)
             if [[ "${{ github.event.inputs.mode }}" == "digest" || "$MIN" -lt 20 ]]; then
-              # 총괄 브리핑 발행 여부는 digest_log 의 overview 행 수로 판단
-              # NOTE: 로그 문구 grep 은 문구 바뀌면 조용히 깨져서 안 씀
+              # 로그 grep 은 문구 바뀌면 조용히 깨짐. 행 수로 비교
               OV_BEFORE=$(python tools/overview_count.py)
               python main.py --digest || echo "  [경고] 다이제스트 실패"
               OV_AFTER=$(python tools/overview_count.py)
@@ -170,32 +139,26 @@ jobs:
               fi
             fi
 
-            # 공개 상태판(docs/, Pages) 갱신
-            # NOTE: 예전에 출력 버렸다가 상태판이 조용히 멈췄는데 원인 못 찾음. 실패 사유는 남김
+            # 출력 버렸다가 상태판 조용히 멈춘 적 있음. 실패 사유는 남길 것
             python admin/snapshot.py --write 2>&1 | tail -2 || echo "  [경고] 상태판 갱신 실패"
             python admin/build_docs.py 2>&1 | tail -1 || echo "  [경고] 문서 갱신 실패"
             save_state
             echo "::endgroup::"
 
-            # 다음 회차가 종료 시각 넘으면 여기서 종료
-            # 대기 중인 예약 실행이 바로 다음 루프 시작
             NEXT=$(( $(date +%s) + POLL_INTERVAL_SEC ))
             if [[ $NEXT -ge $LOOP_END ]]; then
               echo "루프 종료 — 전체 스윕 ${ROUND}회 완료. 다음 실행이 이어받는다."
               break
             fi
 
-            # 다음 전체 스윕까지 남는 시간은 긴급 레인으로 채움
-            # (지표 발표/FOMC/잭슨홀은 20분 늦으면 의미 없음)
+            # 스윕 사이 빈 시간은 긴급 레인 (지표는 20분 늦으면 의미 없음)
             WAITED=0
             while [[ $WAITED -lt $POLL_INTERVAL_SEC ]]; do
               SLEEP=$URGENT_INTERVAL_SEC
               LEFT=$(( POLL_INTERVAL_SEC - WAITED ))
               [[ $SLEEP -gt $LEFT ]] && SLEEP=$LEFT
 
-              # 대기 시간 동안 자료검색 탭 질문 처리 (getUpdates 롱폴링, 질문 없으면 그냥 대기)
-              # NOTE: 남은 시간은 꼭 sleep 으로 채울 것. 토픽 미설정/통신 실패 시 --answer 가
-              #       바로 끝나서 while 이 헛돌며 CPU, API 를 태움
+              # 남은 시간 sleep 빼면 --answer 즉시 종료 시 while 이 헛돌며 API 태움
               T0=$(date +%s)
               python main.py --answer --seconds "$SLEEP" \
                 || echo "  [경고] 자료검색 실패 — 다음 회차로"
@@ -212,14 +175,9 @@ jobs:
           done
 
       - name: 다음 루프 예약 (자체 체인)
-        # 루프 끝나면 다음 실행을 직접 dispatch (24시간 가동은 이게 메인, cron 은 보조)
-        # NOTE: 무료 티어 cron 은 10분/30분 어느 쪽이든 하루 1~32회로 들쭉날쭉.
-        #       2026-08-28 엔 10시간 동안 예약 이벤트 자체가 생성 안 됨 (대기/취소도 아님).
-        #       push, workflow_dispatch 는 즉시 발화함
-        # NOTE: 기본 GITHUB_TOKEN 으로 만든 이벤트는 워크플로를 못 띄움 (무한 재귀 방지).
-        #       그래서 PAT(WORKFLOW_PAT, Actions 읽기/쓰기) 사용
-        # 체인 정지: Actions > 워크플로 > ... > Disable workflow
-        # (실행 하나 취소로는 안 멈춤, 다음 실행이 이미 예약돼 있음)
+        # 24시간 가동은 이 체인이 메인, cron 은 보조 (2026-08-28 cron 10시간 무발화)
+        # GITHUB_TOKEN 으로는 워크플로 못 띄움. PAT(WORKFLOW_PAT) 필수
+        # 멈추려면 Disable workflow. 실행 하나 취소로는 안 멈춤
         if: always()
         env:
           PAT: ${{ secrets.WORKFLOW_PAT }}
@@ -237,7 +195,7 @@ jobs:
           fi
 
       - name: 발행 이력 저장 (마무리)
-        # 루프 중간 취소/실패 대비용. 정상 종료면 보통 커밋할 거 없음
+        # 중간 취소/실패 대비
         if: always()
         run: |
           if [[ -n "$(git status --porcelain botstate.sqlite3 docs)" ]]; then
