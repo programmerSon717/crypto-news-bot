@@ -4,9 +4,7 @@
     python tools/eval_dedup.py --db other.sqlite3
     python tools/eval_dedup.py --fp 40          # 오탐 후보 40건까지
 
-CLUSTERS 는 2026-09 이력에서 수동 확인한 중복 묶음, NEGATIVES 는 다른 사건 쌍.
-NEGATIVES 가 처음에 전부 지표 탭(나라만 다른 PMI/GDP)에서 나와서 SKIP_CATEGORIES 가 생김.
-문턱 바꾸면 꼭 다시 돌려볼 것.
+CLUSTERS/NEGATIVES 는 2026-09 이력 수동 라벨. 문턱 바꾸면 다시 돌릴 것
 """
 
 import argparse

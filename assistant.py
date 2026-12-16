@@ -4,13 +4,9 @@
     python main.py --answer --seconds 60
     python main.py --ask "체인링크 요번에 업뎃된거 뭐임?"   # 콘솔에서 시험
 
-검색(BM25)은 코드, 모델은 후보 중 고르기 + 한두 문장 답만. 본문 대신 채널 링크.
-
-- 발행용 Gemini 한도 보호. 질문당 1회, 하루 DAILY_BUDGET 넘으면 검색 결과만
-- 그룹 토픽은 전부 공개라 답은 1:1 로만. 그룹 탭 질문엔 안내만
-- 그룹 멤버만 (getChatMember). 회사 아카이브라 외부 공개 금지
-- GEMINI_SEARCH_API_KEY 따로 두는 게 좋음
-- webhook 걸려 있으면 getUpdates 409
+검색(BM25)은 코드, 모델은 후보 고르기 + 짧은 답만. 질문당 1회, DAILY_BUDGET 넘으면 검색 결과만
+토픽은 공개라 답은 1:1 로만, 그룹 멤버만 (getChatMember)
+webhook 걸려 있으면 getUpdates 409 남
 """
 
 import asyncio

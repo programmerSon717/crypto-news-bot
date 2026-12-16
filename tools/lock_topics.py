@@ -4,10 +4,8 @@
     python tools/lock_topics.py
     python tools/lock_topics.py --unlock      # 되돌리기
 
-글쓰기 권한은 그룹 단위라 토픽별로 못 막음. 그래서 토픽 close 사용
-(닫힌 토픽은 관리자 + can_manage_topics 봇만 쓰기 가능).
-주의: 봇이 can_manage_topics 없으면 닫는 순간 발행 멈춤. 권한 확인 먼저 하고 안 맞으면 종료.
---unlock 은 급할 때 쓰는 거라 권한 확인 생략.
+권한이 그룹 단위라 토픽 close 로 처리
+봇에 can_manage_topics 없으면 닫는 순간 발행 멈춤. 권한 확인 후 진행 (--unlock 은 확인 생략)
 """
 
 import argparse

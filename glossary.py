@@ -1,13 +1,8 @@
 """고유명사 한글 표기 통일
 
-lang.py 는 가나/한자 잔존, 여기는 음차가 매번 달라지는 것 담당.
-Glamsterdam 하나가 9/18~30 사이 8가지 표기로 나감 -> 중복 판정/검색 다 깨짐.
-
-apply 는 발행문용 (한글 변형만, 영문은 그대로. RULES 9)
-canonicalize 는 판정용 (영문 이름까지 한글로)
-
-사전은 수동 추가만. tools/find_variants.py 후보에 Stripe/Strive 같은
-다른 대상이 섞여 나옴.
+Glamsterdam 이 9/18~30 사이 8가지 표기로 나가서 중복 판정/검색 깨짐
+apply: 발행문용 (한글 변형만), canonicalize: 판정용 (영문까지 한글로)
+사전은 수동 추가만 (find_variants 후보에 Stripe/Strive 같은 오탐 섞임)
 """
 
 import re

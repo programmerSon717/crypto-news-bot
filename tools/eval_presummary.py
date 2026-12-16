@@ -2,16 +2,9 @@
 
     python tools/eval_presummary.py --db botstate.sqlite3 --days 14
 
-eventdup 은 요약 후 판정이라 호출은 이미 쓴 상태. 같은 사건 6건이면 6번 요약하고 5번 버림.
-요약 전에 자르려면 원문 제목(영/중/일)끼리 봐야 함. 고유명사는 glossary.canonicalize 로 한글 표준화돼서 겹침.
-
-    Chainlink launches CCIP 2.0 to give apps more control   (CoinDesk)
-    Chainlink 发布 CCIP 2.0，允许企业添加自定义安全检查       (PANews)
-    チェーンリンク「CCIP 2.0」公開                           (CoinPost)
-    => 전부 {체인링크, CCIP} 공유
-
-주의: 요약 전 판정은 기사를 아예 안 읽고 버림. 절감률보다 유실률(실제 발행됐던 걸 자른 비율)이 중요.
-유실률 0 근처 아니면 쓰지 말 것.
+eventdup 은 요약 후라 호출은 이미 씀. 요약 전에 원문 제목(영/중/일)끼리 자를 수 있는지 측정.
+고유명사는 glossary.canonicalize 로 맞춤 (CCIP 2.0 영/중/일 기사 -> {체인링크, CCIP})
+절감률보다 유실률이 중요. 0 근처 아니면 적용하지 말 것
 """
 
 import argparse
