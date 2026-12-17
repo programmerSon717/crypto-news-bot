@@ -4,7 +4,7 @@
 형제 기사끼리는 못 봄 (이력에 아직 없음) -> 여기서 처리.
 
 자카드는 재현 28%라 버림. IDF 가중 코사인 사용, 코퍼스는 set_corpus() (main 기동 때).
-애매하면 발행 쪽 (RULES 10-4). 문턱 바꾸면 tools/eval_dedup.py 돌릴 것.
+애매하면 발행 쪽 (RULES: Hybrid Deduplication 원칙). 문턱 바꾸면 tools/eval_dedup.py 돌릴 것.
 """
 
 import math

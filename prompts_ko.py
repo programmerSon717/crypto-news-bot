@@ -561,7 +561,7 @@ URL: {url}
 {glossary.prompt_block(title, body)}{build_recent_block(recent or [])}"""
 
 
-# lang.py 용. 조각만 고침. 통째 재작성시키면 인명/수치 바뀜 (RULES 10-2)
+# lang.py 용. 조각만 고침. 통째 재작성시키면 인명/수치 바뀜 (RULES: 사실 변조 방지)
 TERM_FIX_SYSTEM_PROMPT = """너는 한국어 표기 교정기다.
 
 일본어·중국어 기사를 한국어로 옮기다 만 조각들을 받는다.

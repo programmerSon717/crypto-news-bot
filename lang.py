@@ -2,15 +2,15 @@
 
 프롬프트로 막아도 하루 351건 중 9건꼴로 샘 (예: "아바ランチ", "무期限").
 GLOSSARY 치환 -> 남은 조각만 모델 번역 -> 그래도 남으면 로그 남기고 발행.
-JSON 통째 재작성은 사실관계 바뀔 수 있어서 안 함 (RULES 10-2)
-괄호 안 원어 병기는 허용 (RULES 9)
+JSON 통째 재작성은 사실관계 바뀔 수 있어서 안 함 (RULES: 사실 변조 방지)
+괄호 안 원어 병기는 허용 (RULES: 언어 잔존 차단)
 """
 import os
 import re
 
 LOCALE = os.getenv("LOCALE", "ko").lower()
 
-# 기본 0. 뉴스 놓치는 게 더 나쁨 (RULES 10-4)
+# 기본 0. 뉴스 놓치는 게 더 나쁨 (RULES: Hybrid Deduplication 원칙)
 STRICT = os.getenv("LANG_STRICT", "0") == "1"
 
 _KANA = "぀-ヿㇰ-ㇿ"
@@ -19,7 +19,7 @@ _HANGUL = "가-힣㄰-㆏"
 FOREIGN = re.compile(f"[{_KANA}{_HAN}]" if LOCALE == "ko"
                      else f"[{_KANA}{_HAN}{_HANGUL}]")
 
-# origin_text 는 원문 인용 자리라 제외 (RULES 2)
+# origin_text 는 원문 인용 자리라 제외 (RULES: 포맷 & 출처)
 FIELDS = ("headline", "lede", "comment", "context", "update_note", "summary")
 LIST_FIELDS = ("bullets", "hashtags")
 

@@ -186,7 +186,7 @@ def enforce(category: str, data: dict) -> tuple[str, str | None]:
     dest = DEST.get(found, {}).get(kind)
     if not dest:
         # 전용 탭 없는 나라. 헤드라인이 그 나라만 말할 때만 catch-all 로 옮김
-        # (안 그러면 "사우디 ... 미국 국채금리 하락"이 Global Macro 로 가서 RULES 5 위반)
+        # (안 그러면 "사우디 ... 미국 국채금리 하락"이 Global Macro 로 가서 RULES: 국가 라우팅 위반)
         head = data.get("headline", "")
         head_wins = mentions(head, found) and not mentions(head, want)
         # 본문에 한 번 스친 정도면 무시

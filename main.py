@@ -296,7 +296,7 @@ async def process_items(client: httpx.AsyncClient, items: list[NewsItem], warm: 
                and not is_stale(i)
                and not prefilter.is_offtopic(i)
                and not prefilter.is_price_story(i)]
-    # 회당 몇 건만 요약되니 이 순서가 곧 발행 내용. 발행 순서(RULES 1)랑 별개
+    # 회당 몇 건만 요약되니 이 순서가 곧 발행 내용. 발행 순서(RULES: 발행 순서)랑 별개
     pending.sort(key=summarize_priority)
     if pending:
         head = pending[0]
