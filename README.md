@@ -3,6 +3,10 @@
 - 크립토 뉴스(국내 규제, 거래소 공지, 해외 이슈) 수집 -> Gemini 요약 -> 텔레그램 그룹 탭 발행하는 봇.
 - GitHub Actions에서 24시간 돌아감.
 
+## Architecture
+
+![Architecture](docs/architecture.svg)
+
 ## Requirements
 
 - Python 3 (asyncio)
