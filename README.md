@@ -1,6 +1,6 @@
 # crypto-news-bot
 
-- 크립토 뉴스(국내 규제, 거래소 공지, 해외 이슈) 수집 -> Gemini 요약 -> 텔레그램 그룹 탭 발행하는 봇.
+- 국내 규제, 거래소 공지, 해외 크립토/거시 이슈를 24시간 자율 수집, 중복판정, 요약해서 텔레그램 16개 탭으로 라우팅하는 AI 에이전트(Agent).
 - GitHub Actions에서 24시간 돌아감.
 
 ## Architecture
@@ -110,7 +110,7 @@ crypto-news-bot/
 ├── admin/
 │   ├── snapshot.py         # 상태 스냅샷 + 히스토리
 │   └── build_docs.py       # 인수인계 문서 -> docs/handoff.json
-├── docs/                   # GitHub Pages 상태판 (봇이 갱신)
+├── docs/                   # GitHub Pages 상태판 (에이전트가 갱신)
 ├── tools/                  # 측정/평가 스크립트 (운영 루프와 무관)
 ├── tests/
 │   └── ko_snapshot.py      # 한국어판 출력 지문 비교
@@ -118,7 +118,7 @@ crypto-news-bot/
 │   ├── bot.yml             # 24시간 루프
 │   └── rollback.yml        # 버전 되돌리기
 ├── topics.json             # 탭 thread_id 캐시
-├── botstate.sqlite3        # 발행 이력 (봇이 커밋)
+├── botstate.sqlite3        # 발행 이력 (에이전트가 커밋)
 ├── HANDOFF.md              # 인수인계
 ├── RULES.md                # 발행 규칙
 ├── START_HERE.md           # 처음 읽을 문서
