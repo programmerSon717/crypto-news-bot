@@ -42,8 +42,6 @@ python main.py --urgent            # 긴급 레인만 1회
 python main.py --digest            # 시간별 다이제스트
 ```
 
-- 나머지 옵션(`--purge`, `--resort`, `--reroute`, `--answer` 등)은 `HANDOFF.md` 로컬 실행 및 진단 참고.
-
 백필:
 
 ```bash
@@ -54,83 +52,6 @@ python main.py --since 2026-08-16             # 실제 발행
 - 지정 날짜 00:00 KST 이후 기사만 시간순으로 발행함.
 - 발행일 없는 소스(거래소 공지 등)는 제외. 과거 공지가 끝없이 들어오기 때문.
 - 블록미디어는 RSS가 최신 10건만 줘서 공개 사이트맵으로 당일분 채움.
-
-## Pipeline
-
-```
-[수집] Binance/Upbit 공지 API + RSS(블록미디어, 금융위, CoinDesk 등)
-   |
-[중복제거] SQLite (소스+URL 해시)
-   |
-[요약] Gemini API -> JSON (헤드라인/요약 bullet/펭귄 코멘트/중요도/국내/해외 분류)
-   |
-[필터] importance < MIN_IMPORTANCE 이면 스킵
-   |
-[발행] Telegram Bot API sendMessage (HTML + blockquote)
-```
-
-- 사전 필터, 탭 라우팅, 긴급 레인 등 세부 흐름은 `HANDOFF.md` 동작 구조 및 주요 모듈 참고.
-
-## Structure
-
-```
-crypto-news-bot/
-├── main.py                 # 진입점. 모드 분기, 수집/요약/발행 루프
-├── config.py               # .env, RSS/규제/긴급 소스 목록
-├── models.py               # NewsItem
-├── store.py                # SQLite (seen / published / seen_urls / digest_log)
-├── prompts.py              # 진입점만. 내용은 prompts_ko.py
-├── prompts_ko.py           # 채널 스타일, 분류 기준, 중복 판정 프롬프트
-├── summarizer.py           # Gemini 호출, 모델별 스로틀/쿨다운/폴백
-├── publisher.py            # 렌더링, 탭 라우팅, 해시태그, 발행
-├── prefilter.py            # 종합지 비크립토 기사 제거
-├── eventdup.py             # 같은 사건 중복 발행 방지
-├── urgent.py               # 긴급 레인 (지표, FOMC, 잭슨홀)
-├── topics.py               # 텔레그램 탭 생성/캐시
-├── country.py              # 나라 오분류 보정
-├── lang.py                 # 가나/한자 잔존 보정
-├── glossary.py             # 고유명사 표기 통일
-├── i18n.py                 # 발행문 고정 문구
-├── digest.py               # 시간별 다이제스트, 총괄 브리핑
-├── search.py               # 발행 이력 검색 (자료검색 탭)
-├── assistant.py            # 자료검색 1:1 질의응답
-├── purge.py                # 비크립토 발행글 정리
-├── resort.py               # 발행 순서 재정렬
-├── reroute.py              # 탭 재분류
-├── setup_topics.py         # 탭 최초 생성 (1회)
-├── tg_login.py             # Telethon 최초 로그인 (1회, 로컬)
-├── test_publish.py         # 테스트 발행
-├── collectors/
-│   ├── rss.py
-│   ├── binance.py
-│   ├── upbit.py            # 클라우드에서 403
-│   ├── bithumb.py          # 업비트 대체
-│   ├── regulation.py       # 국가별 규제 (구글뉴스)
-│   ├── coin68.py           # 베트남 정책
-│   ├── blockmedia_research.py
-│   ├── blockmedia_archive.py
-│   ├── tradingeconomics.py # 지표 발표 기사
-│   ├── te_calendar.py      # 지표 실제/예상/직전 값
-│   ├── fed_speech.py       # 연준 연설 본문
-│   ├── telegram_channels.py# Telethon (로컬 전용)
-│   └── tg_web.py           # 공개 채널 웹 미리보기
-├── admin/
-│   ├── snapshot.py         # 상태 스냅샷 + 히스토리
-│   └── build_docs.py       # 인수인계 문서 -> docs/handoff.json
-├── docs/                   # GitHub Pages 상태판 (에이전트가 갱신)
-├── tools/                  # 측정/평가 스크립트 (운영 루프와 무관)
-├── tests/
-│   └── ko_snapshot.py      # 한국어판 출력 지문 비교
-├── .github/workflows/
-│   ├── bot.yml             # 24시간 루프
-│   └── rollback.yml        # 버전 되돌리기
-├── topics.json             # 탭 thread_id 캐시
-├── botstate.sqlite3        # 발행 이력 (에이전트가 커밋)
-├── HANDOFF.md              # 인수인계
-├── RULES.md                # 발행 규칙
-├── START_HERE.md           # 처음 읽을 문서
-└── PENDING.md              # 대기 작업
-```
 
 ## Note
 
