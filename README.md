@@ -1,4 +1,4 @@
-# crypto-news-bot
+# market-intel-agent
 
 - 국내 규제, 거래소 공지, 해외 크립토/거시 이슈를 24시간 자율 수집, 중복판정, 요약해서 텔레그램 16개 탭으로 라우팅하는 AI 에이전트(Agent).
 - GitHub Actions에서 24시간 돌아감.
@@ -6,6 +6,13 @@
 ## Architecture
 
 ![Architecture](docs/architecture.svg)
+
+## Agent Design
+
+- **Multi-Model Orchestration:** 7개 Gemini 모델 폴백, 모델별 스로틀/쿨다운 및 로테이션으로 무료 티어 한도 내 24시간 무중단 운영
+- **2-Stage Memory & Dedup:** SQLite URL 정규화(1차) + 최근 12시간 발행 컨텍스트 기반 LLM 의미론적 중복/업데이트 판정(2차)
+- **Deterministic Guardrails:** 사전 키워드 필터(`prefilter.py`), 국가 오분류 강제 보정(`country.py`), 한자/가나 잔존 차단(`lang.py`), 인명 변조 방지 프롬프트 가드(`prompts_ko.py`)
+- **Serverless GitOps Ops:** GitHub Actions 5.5시간 자가 체이닝(`workflow_dispatch`), Git 기반 상태 영속화(`botstate.sqlite3`), GitHub Pages 모니터링 및 1-Click 롤백
 
 ## Requirements
 
