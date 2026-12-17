@@ -557,7 +557,7 @@ function render(){
   box.append(bt);
   if((b.tags||[]).length){const p=el('p','note');p.append('git 태그: '+b.tags.join(', '));box.append(p);}
   const dir=(b.dirs||[])[0];
-  $('#restore-cmd').textContent=dir?`cd ~/Desktop/HanwhaDAPnews\nmv crypto-news-bot crypto-news-bot.broken-$(date +%Y%m%d-%H%M)\ncp -a "${dir.path}/project" crypto-news-bot\ncd crypto-news-bot && python3 -m venv venv && venv/bin/pip install -r requirements.txt`:'# 백업 폴더가 없다';
+  $('#restore-cmd').textContent=dir?`cd <workspace>\nmv crypto-news-bot crypto-news-bot.broken-$(date +%Y%m%d-%H%M)\ncp -a "${dir.path}/project" crypto-news-bot\ncd crypto-news-bot && python3 -m venv venv && venv/bin/pip install -r requirements.txt`:'# 백업 폴더가 없다';
 
   renderVersions();
 

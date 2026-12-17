@@ -153,8 +153,11 @@ jobs:
           echo "봇 재시작 요청 완료"
 
       - name: 결과
+        env:
+          TARGET_SHA: ${{ inputs.target_sha }}
+          SUBJECT: ${{ steps.check.outputs.subject }}
         run: |
           echo "### 되돌리기 완료" >> "$GITHUB_STEP_SUMMARY"
           echo "" >> "$GITHUB_STEP_SUMMARY"
-          echo "- 대상: \`${{ inputs.target_sha }}\` — ${{ steps.check.outputs.subject }}" >> "$GITHUB_STEP_SUMMARY"
+          echo "- 대상: \`$TARGET_SHA\` — $SUBJECT" >> "$GITHUB_STEP_SUMMARY"
           echo "- 코드 변경: ${{ steps.revert.outputs.changed == '1' && '있음 (푸시함)' || '없음 (봇만 재시작)' }}" >> "$GITHUB_STEP_SUMMARY"

@@ -84,6 +84,7 @@ jobs:
           TE_CAL_FRESH_MIN: ${{ vars.TE_CAL_FRESH_MIN || '45' }}
           # timeout-minutes(350) 보다 짧아야 함
           LOOP_SECONDS: ${{ vars.LOOP_SECONDS || '19800' }}
+          MODE: ${{ github.event.inputs.mode }}
         run: |
           set -u
 
@@ -135,7 +136,7 @@ jobs:
 
             # 매시 첫 회차만. 중복은 digest_log 가 막지만 호출 아끼려고
             MIN=$(TZ=Asia/Seoul date +%-M)
-            if [[ "${{ github.event.inputs.mode }}" == "digest" || "$MIN" -lt 20 ]]; then
+            if [[ "$MODE" == "digest" || "$MIN" -lt 20 ]]; then
               # 로그 grep 은 문구 바뀌면 조용히 깨짐. 행 수로 비교
               OV_BEFORE=$(python tools/overview_count.py)
               python main.py --digest || echo "  [경고] 다이제스트 실패"

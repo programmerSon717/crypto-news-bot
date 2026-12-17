@@ -1,5 +1,11 @@
 # 실제 토큰/키. 커밋 금지
 .env
+.env.*
+*.key
+*.pem
+*.p12
+credentials*.json
+client_secret*.json
 
 # 텔레그램 개인 계정 세션
 *.session

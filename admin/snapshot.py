@@ -14,7 +14,8 @@ import sys
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 KST = datetime.timezone(datetime.timedelta(hours=9))
 REPO_API = "https://api.github.com/repos/programmerSon717/market-intel-agent"
-BACKUPS = os.path.expanduser("~/Desktop/HanwhaDAPnews/backups")
+# 로컬 경로는 env 로만. 비우면 백업 목록 생략 (러너 경로가 status.json 에 찍힘)
+BACKUPS = os.path.expanduser(os.environ.get("BACKUPS_DIR", "").strip())
 
 
 def sh(*args, cwd=ROOT):
