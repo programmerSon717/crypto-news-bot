@@ -1,7 +1,7 @@
-# crypto-news-bot 운영 메모
+# market-intel-agent 운영 메모
 
 - 최종 수정: 2026-09-03
-- 상태판: https://programmerson717.github.io/crypto-news-bot/
+- 상태판: https://programmerson717.github.io/market-intel-agent/
 - 봇 계정: `@CryptoNewsKing_bot` (2026-08-27 교체) / 그룹: `CryptoNews` (탭 16개)
 - 영문판 리포: `programmerSon717/crypto-news-bot-en` (별도 관리)
 - 토큰/계정 정보: `HANDOFF.local.md` (gitignore 처리됨)
@@ -165,7 +165,6 @@ RSS 42곳 + 거래소 공지(바이낸스, 빗썸) + 국가별 규제 17쿼리 +
 - 업비트 공지: X 클라우드에서 403. 빗썸으로 대체
 - 잔디: 총괄 브리핑 회차만 본인 이름으로 커밋
 - 누적 발행: 약 1,960건 (8/17 시작)
-- 전체 구성은 상위 폴더 `START_HERE.md` 참고.
 
 ### 상태판 잔디 패널
 
@@ -177,7 +176,7 @@ RSS 42곳 + 거래소 공지(바이낸스, 빗썸) + 국가별 규제 17쿼리 +
 ## 3. 파일 구조
 
 ```
-crypto-news-bot/
+market-intel-agent/
 ├── main.py                     # 진입점. 모드 분기 + 우선순위 + 중복 + 발행 루프
 ├── config.py                   # .env 로딩, RSS/규제/긴급 소스 목록
 ├── models.py                   # NewsItem (force_category, mirror_to, deep 포함)
@@ -227,7 +226,7 @@ crypto-news-bot/
 ## 4. 로컬 실행 및 진단
 
 ```bash
-cd ~/Desktop/HanwhaDAPnews/crypto-news-bot
+cd <repo-root>
 
 venv/bin/python main.py --once                 # 전체 스윕 1회
 venv/bin/python main.py --once --dry-run       # 발행 없이 진단 (로컬 진단은 무조건 이걸로)
@@ -424,13 +423,13 @@ quotaId: GenerateRequestsPerMinutePerProjectPerModel-FreeTier   (분당, 값 15)
 ```bash
 # 맥 키체인의 git 자격증명(gho_ 토큰)으로 GitHub API 호출
 TOKEN=$(printf 'protocol=https\nhost=github.com\n\n' | git credential fill | sed -n 's/^password=//p')
-ID=$(curl -s "https://api.github.com/repos/programmerSon717/crypto-news-bot/actions/workflows/bot.yml/runs?per_page=8" \
+ID=$(curl -s "https://api.github.com/repos/programmerSon717/market-intel-agent/actions/workflows/bot.yml/runs?per_page=8" \
   -H "Accept: application/vnd.github+json" | python3 -c "
 import json,sys
 for r in json.load(sys.stdin)['workflow_runs']:
     if r['status']=='in_progress': print(r['id']); break")
 curl -s -X POST -H "Authorization: Bearer $TOKEN" -H "Accept: application/vnd.github+json" \
-  "https://api.github.com/repos/programmerSon717/crypto-news-bot/actions/runs/${ID}/cancel"
+  "https://api.github.com/repos/programmerSon717/market-intel-agent/actions/runs/${ID}/cancel"
 ```
 
 ### 어드민에서 버전 되돌리기
@@ -461,7 +460,7 @@ curl -s -X POST -H "Authorization: Bearer $TOKEN" -H "Accept: application/vnd.gi
 
 ### 백업
 
-- `~/Desktop/HanwhaDAPnews/backups/2026-08-27_pre-bot-swap/`: 봇 교체 직전 전체 사본 (`.env`, 세션, DB, `.git` 포함, `RESTORE.md`와 체크섬 동봉)
+- `<local-backup>/2026-08-27_pre-bot-swap/`: 봇 교체 직전 전체 사본 (`.env`, 세션, DB, `.git` 포함, `RESTORE.md`와 체크섬 동봉)
 - git 태그 `verified-2026-08-28-newbot`: 새 봇 검증 완료 시점
 - 로컬 폴더만 되돌리면 반쪽. GitHub Actions 시크릿(`TELEGRAM_BOT_TOKEN`)도 같이 되돌려야 클라우드가 옛 봇으로 돎.
 
@@ -471,7 +470,7 @@ curl -s -X POST -H "Authorization: Bearer $TOKEN" -H "Accept: application/vnd.gi
 
 ### 지금 남은 것
 
-1. 영문판 `WORKFLOW_PAT` (지금 유일하게 급한 건). 상위 `START_HERE.md` 3절 참고. 영문 리포에 이 시크릿이 없어 자체 체인이 끊기고, cron 공백이 그대로 정지로 이어짐. 2026-09-03에 실제로 3시간 넘게 멈췄음. PAT을 직접 만들어야 함.
+1. 영문판 `WORKFLOW_PAT` (지금 유일하게 급한 건). 영문 리포에 이 시크릿이 없어 자체 체인이 끊기고, cron 공백이 그대로 정지로 이어짐. 2026-09-03에 실제로 3시간 넘게 멈췄음. PAT을 직접 만들어야 함.
 2. 모델별 분당 한도(`MODEL_RPM`)를 한국어판에도 넣을지. 기본 운영 원칙의 영문판 동기화 참고. 보류.
 3. 참고 이미지의 언어별 도넛 차트, 활동 레이더 차트. 잔디만 만들었고 참고 이미지에는 차트가 두 개 더 있었음. 지금 쓰는 기여 API로는 그 데이터가 안 나와 다른 방법이 필요. 필요해지면 진행.
 
