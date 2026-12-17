@@ -134,59 +134,23 @@ crypto-news-bot/
 
 ## Note
 
-### 설정
-
-- 스타일/페르소나: `prompts_ko.py`의 SYSTEM_PROMPT (이모지 규칙, 코멘트 톤, bullet 개수 등)
-- 소스 추가: RSS는 `config.py`의 `rss_sources`에 한 줄. API형은 `collectors/`에 모듈 추가 후 `main.py` 루프에 연결.
-- 발행 임계값: `.env`의 `MIN_IMPORTANCE` (기본 3). 낮추면 공지까지 다 나가고 높이면 대형 뉴스만 나감.
+- 스타일/프롬프트: `prompts_ko.py` (`SYSTEM_PROMPT`)
+- 소스 추가: RSS는 `config.py`의 `rss_sources`, API 방식은 `collectors/`에 추가 후 `main.py` 연결
+- 발행 기준: `.env`의 `MIN_IMPORTANCE` (기본 3)
 - 메시지 포맷: `publisher.py`의 `render()`
+- 거래소 공지(Binance/Bithumb)는 비공식 API라 구조 바뀌거나 막히면 스킵됨
 
 ### GitHub Actions
 
-- 맥 꺼도 10분마다 돌아감. `.github/workflows/bot.yml` 참고.
+`.github/workflows/bot.yml`로 24시간 동작. Private 리포는 무료 2,000분/월 초과해서 Public 권장.
 
-1. GitHub에 빈 리포 생성. public 권장 (private는 무료 2,000분/월이라 10분 주기면 초과)
-2. 푸시. `.gitignore`가 `.env`, 세션 파일을 빼서 비밀정보는 안 올라감
-3. Settings -> Secrets and variables -> Actions에 등록
-   - `TELEGRAM_BOT_TOKEN`
-   - `TELEGRAM_CHANNEL_ID` (그룹이면 `-100`으로 시작하는 숫자 id)
-   - `GEMINI_API_KEY`
-4. Actions -> crypto-news-bot -> Run workflow로 1회 수동 실행해서 확인
+- `Settings -> Secrets -> Actions`에 `TELEGRAM_BOT_TOKEN`, `TELEGRAM_CHANNEL_ID`, `GEMINI_API_KEY`, `WORKFLOW_PAT` 등록
+- 실행마다 `botstate.sqlite3`를 리포에 커밋해서 중복 발행 방지
+- Telethon 채널 수집은 개인 세션 파일 문제로 로컬 전용
 
-- `main.py --once`로 1회 돌고 종료함.
-- `botstate.sqlite3`를 리포에 커밋해서 다음 실행 때 중복 발행 막음.
-- `concurrency`로 동시 실행 막음 (상태 경합).
-- Telethon 채널 수집은 클라우드에서 꺼짐. 세션 파일이 개인 계정 권한이라 리포에 못 올림.
-- GitHub cron은 부하에 따라 몇 분씩 밀림 (무료 티어).
+## TODO
 
-### VPS (systemd)
-
-```ini
-# /etc/systemd/system/crypto-news-bot.service
-[Unit]
-Description=Crypto News Telegram Bot
-After=network.target
-
-[Service]
-WorkingDirectory=/opt/crypto-news-bot
-ExecStart=/usr/bin/python3 main.py
-Restart=always
-EnvironmentFile=/opt/crypto-news-bot/.env
-
-[Install]
-WantedBy=multi-user.target
-```
-
-### 주의
-
-- 저작권: 전문 복제 없이 요약 + 원문 링크만 씀. 현재 구조가 그렇게 돼 있음.
-- Binance/Upbit 공지 API는 비공식 엔드포인트. 스키마 변경, 차단 가능성 있음. 실패하면 스킵.
-- 코멘트가 투자 권유로 읽히지 않게 프롬프트에 가드 넣어둠. 공개 운영 시 채널 소개에 면책 문구 넣을 것.
-
-### TODO
-
-- X(트위터) 모니터링. 공식 API Basic tier(유료) 필요. `collectors/x.py`로 특정 계정 폴링
-- 타 텔레그램 채널을 Telethon으로 구독해서 소스로 사용
-- RSS summary가 빈약한 소스는 본문 크롤링(trafilatura)해서 `body`에 넣기
-- 원문 og:image를 sendPhoto로 같이 발행
-- 하루치 발행분을 모아 아침 브리핑 1건
+- [ ] X(트위터) 특정 계정 모니터링 (`collectors/x.py`, 유료 API 필요해서 보류)
+- [ ] RSS summary 짧은 소스 본문 크롤링(`trafilatura`)
+- [ ] 원문 `og:image` 같이 발행 (`sendPhoto`)
+- [ ] 하루치 모아서 아침 브리핑 1건
