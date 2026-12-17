@@ -7,6 +7,7 @@
 
 # 봇 id, chat_id 등 로컬 전용
 HANDOFF.local.md
+PENDING.md
 
 venv/
 __pycache__/
